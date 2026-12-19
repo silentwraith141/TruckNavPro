@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in TruckNav Pro doesn't work right
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The fastest way to get it fixed: in TruckNav Pro open **Settings → Features → Copy diagnostics**, tap **Copy**, and paste it below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options: [American Truck Simulator, Euro Truck Simulator 2, Both]
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Where do you use TruckNav Pro?
+      multiple: true
+      options: [iPad, Android tablet, Phone, Second window on the PC, Other]
+  - type: textarea
+    id: diag
+    attributes:
+      label: Diagnostics
+      description: Settings → Features → Copy diagnostics. It has versions, status and the recent log, no personal files.
+      render: text
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshots
+      description: Drag pictures here if they help.

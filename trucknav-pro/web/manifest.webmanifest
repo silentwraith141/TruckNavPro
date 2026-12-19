@@ -1,0 +1,1 @@
+{ "name": "TruckNav Pro", "short_name": "TruckNav Pro", "display": "standalone", "background_color": "#232323", "theme_color": "#232323", "start_url": "/", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }

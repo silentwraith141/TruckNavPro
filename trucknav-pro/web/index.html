@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TruckNav Pro">
+<meta name="theme-color" content="#232323">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>TruckNav Pro</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- ================= CARPLAY-STYLE DOCK (dashboard layout) ================= -->
+<nav id="dock" class="hidden">
+  <div id="dock-clock"></div>
+  <button class="dk" data-cp="dash" title="Dashboard"><span class="ic-slot" data-icon="layout-grid"></span></button>
+  <button class="dk" data-cp="map" title="Maps"><span class="ic-slot" data-icon="map"></span></button>
+  <button class="dk" data-cp="music" title="Music"><span class="ic-slot" data-icon="music"></span></button>
+  <button class="dk" data-cp="job" title="Job &amp; truck"><span class="ic-slot" data-icon="box"></span></button>
+  <button class="dk" data-cp="gauges" title="Gauges"><span class="ic-slot" data-icon="gauge"></span></button>
+  <button class="dk" data-cp="money" title="Company"><span class="ic-slot" data-icon="landmark"></span></button>
+  <button class="dk" data-cp="settings" title="Settings"><span class="ic-slot" data-icon="settings-2"></span></button>
+  <div id="dock-game"></div>
+</nav>
+
+<div id="mappane">
+<canvas id="map"></canvas>
+<canvas id="map-ov"></canvas>
+
+<!-- ================= DRIVE ================= -->
+<div id="drive">
+  <div id="top">
+    <div id="maneuver" class="card hidden">
+      <div id="m-lanes" class="hidden"></div>
+      <div class="m-main">
+        <div id="m-icon"></div>
+        <div class="m-info"><p id="m-dist"></p><p id="m-text"></p></div>
+        <span id="m-more" class="ic-slot" data-icon="chevron-down" title="All turns"></span>
+      </div>
+      <div id="m-then" class="hidden"><div id="m-then-icon"></div><span id="m-then-text"></span></div>
+    </div>
+    <div id="turnlist" class="card hidden">
+      <div class="tl-hd"><b>All turns</b><span id="tl-sum"></span><button id="tl-x" class="btn ghost" title="Close"><span class="ic-slot" data-icon="chevron-up"></span></button></div>
+      <div id="tl-body"></div>
+    </div>
+    <div id="extroute" class="card hidden"><span class="ic-slot" data-icon="route"></span><div class="tx"><b id="ext-t">In-game route detected</b><small id="ext-s">The game doesn't share its path. Set the same destination here.</small></div><button id="ext-set" class="btn primary">Set destination</button><button id="ext-x" class="btn ghost" title="Hide"></button></div>
+    <button id="searchbar" class="card"><span class="ic-slot" data-icon="search"></span><span>Where to?</span></button>
+  </div>
+  <div id="warnings"></div>
+
+  <div id="hud">
+    <button id="h-expand" class="hud hidden" title="Full screen map"></button>
+    <button id="h-voice" class="hud" title="Voice"></button>
+    <button id="h-3d" class="hud" title="3D / 2D map"></button>
+    <button id="h-north" class="hud" title="Heading up / north up"></button>
+    <button id="h-overview" class="hud" title="Whole route"></button>
+    <button id="h-in" class="hud" title="Zoom in"></button>
+    <button id="h-out" class="hud" title="Zoom out"></button>
+    <div id="zoom-badge" class="hidden"></div>
+  </div>
+  <button id="zoom-auto" class="card hidden"><span class="ic-slot" data-icon="zap"></span>Auto zoom</button>
+  <button id="recenter" class="card hidden"><span class="ic-slot" data-icon="locate-fixed"></span>Follow route</button>
+
+  <div id="speedwrap">
+    <div id="limit" class="hidden"><small>SPEED<br>LIMIT</small><b id="limit-v"></b></div>
+    <div id="speedcard" class="card"><b id="speed-v">0</b><small id="speed-u">mph</small></div>
+  </div>
+
+  <div id="compact" class="card">
+    <span id="c-icon" class="ic-slot"></span>
+    <div id="c-info"></div>
+    <span id="c-chev" class="ic-slot" data-icon="chevron-up"></span>
+  </div>
+
+  <div id="sheet" class="hidden">
+    <div class="pill-row">
+      <button class="pill" data-view="routes"><span class="ic-slot" data-icon="route"></span>Routes</button>
+      <button class="pill" data-view="stops"><span class="ic-slot" data-icon="waypoints"></span>Stops</button>
+      <button class="pill" data-view="nearby"><span class="ic-slot" data-icon="map-pin"></span>Nearby</button>
+    </div>
+    <div id="sheet-body"></div>
+  </div>
+
+  <div id="pin" class="card hidden">
+    <div id="pin-t"></div>
+    <div class="pin-btns"><button id="pin-stop" class="btn">Add stop</button><button id="pin-go" class="btn primary">Go</button><button id="pin-x" class="btn ghost">Cancel</button></div>
+  </div>
+</div>
+
+</div><!-- /mappane -->
+
+<!-- ================= DASHBOARD CARDS ================= -->
+<aside id="side" class="hidden">
+  <section id="cp-music" class="cpcard" title="Music">
+    <div class="mu-empty hidden"><span class="ic-slot" data-icon="music"></span><b>Nothing playing</b><small>Play some music on your PC.</small></div>
+    <div class="mu-main">
+      <div class="mu-art"><img alt=""><span class="ic-slot mu-ph" data-icon="music"></span></div>
+      <div class="mu-txt"><small class="mu-app"></small><b class="mu-title"></b><span class="mu-artist"></span><span class="mu-album"></span></div>
+    </div>
+    <div class="mu-srcs hidden"></div>
+    <div class="mu-prog"><div class="mu-bar"><i></i></div><div class="mu-times"><span class="mu-pos"></span><span class="mu-dur"></span></div></div>
+    <div class="mu-ctl">
+      <button class="mu-btn" data-cmd="prev" title="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9.5 12z" fill="currentColor"/></svg></button>
+      <button class="mu-btn mu-play" data-cmd="toggle" title="Play / pause"></button>
+      <button class="mu-btn" data-cmd="next" title="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z" fill="currentColor"/></svg></button>
+    </div>
+  </section>
+  <section id="cp-job" class="cpcard" title="Job"></section>
+  <section id="cp-money" class="cpcard" title="Company"></section>
+  <section id="cp-truck" class="cpcard" title="Vehicle"></section>
+  <section id="cp-gauges" class="cpcard" title="Gauges"></section>
+  <div id="cp-edit"><button id="cp-editbtn" class="cp-pill" title="Arrange panels"></button><button id="cp-addbtn" class="cp-pill" title="Add a panel"></button></div>
+</aside>
+
+<!-- ================= TRIP ================= -->
+<section id="trip" class="panel hidden">
+  <div class="panel-inner">
+    <h1>Trip</h1>
+    <div id="trip-grid"></div>
+  </div>
+</section>
+
+<!-- ================= SETTINGS ================= -->
+<section id="settings" class="panel hidden">
+  <div class="panel-inner">
+    <h1 id="set-title">Settings</h1>
+    <div id="set-body"></div>
+  </div>
+</section>
+
+<!-- ================= TABS ================= -->
+<nav id="tabs">
+  <button class="tab active" data-tab="drive"><span class="ic-slot" data-icon="map"></span><span>Drive</span></button>
+  <button class="tab" data-tab="trip"><span class="ic-slot" data-icon="gauge"></span><span>Trip</span></button>
+  <button class="tab" data-tab="settings"><span class="ic-slot" data-icon="settings-2"></span><span>Settings</span></button>
+</nav>
+
+<!-- ================= SEARCH ================= -->
+<div id="search" class="hidden">
+  <div class="s-top">
+    <div class="s-field"><span class="ic-slot" data-icon="search"></span><input id="s-input" type="search" placeholder="City, company, gas, parking…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <button id="s-close" class="btn ghost">Cancel</button>
+  </div>
+  <div id="s-results"></div>
+</div>
+
+<div id="cp-sheet" class="hidden"><div class="cps-box"><div class="cps-hd"><b>Add a panel</b><button class="cps-x" title="Close"></button></div><div class="cps-list"></div></div></div>
+<div id="toast" class="hidden"></div>
+<div id="status" class="card hidden"><b id="status-t"></b><small id="status-s"></small></div>
+
+<!-- ================= SPLASH ================= -->
+<div id="splash">
+  <div class="splash-card">
+    <div id="splash-logo"></div>
+    <h2>TruckNav Pro</h2>
+    <p>Your trucking companion</p>
+    <button id="btn-start" class="btn primary big">Start Navigation</button>
+    <small>Turns on voice guidance and keeps the screen awake.</small>
+    <small id="splash-ver" style="display:block;margin-top:10px;opacity:.8"></small>
+  </div>
+</div>
+
+<script src="i18n.js"></script>
+<script src="icons.js"></script>
+<script src="w900.js"></script>
+<script src="hitch.js"></script>
+<script src="park.js"></script>
+<script src="app.js"></script>
+<script src="extras.js"></script>
+<script src="gauges.js"></script>
+<script src="cp.js"></script>
+</body>
+</html>

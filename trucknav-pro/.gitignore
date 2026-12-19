@@ -1,0 +1,11 @@
+# maps built from your game files: never publish these (they're made on each player's PC)
+data/
+work/
+# release zips are uploaded to GitHub Releases, not kept in the code
+dist/
+*.zip
+# tools and leftovers
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

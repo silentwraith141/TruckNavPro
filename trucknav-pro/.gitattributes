@@ -1,0 +1,19 @@
+# Windows scripts keep Windows line endings (cmd.exe can misread .bat files otherwise)
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
+# everything else that's text: normalised
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.css  text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.cpp  text eol=lf
+*.h    text eol=lf
+# files that are not text
+*.dll   binary
+*.png   binary
+*.woff2 binary
+*.gz    binary
+*.zip   binary

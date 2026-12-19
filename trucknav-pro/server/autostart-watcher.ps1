@@ -1,0 +1,96 @@
+# TruckNav Pro background helper (runs hidden as a Windows scheduled task at sign-in).
+# While ATS or ETS2 is running it can:
+#   - start TruckNav Pro in a minimized window          (enable-autostart.bat / disable-autostart.bat)
+#   - start MOZA Pit House                              (enable-moza.bat / disable-moza.bat)
+# About a minute after the game closes it stops what it started.
+# Settings: %LOCALAPPDATA%\TruckNavPro\settings.json (also changeable on the iPad: Settings > System).
+# Log:      %LOCALAPPDATA%\TruckNavPro\autostart.log
+
+$ErrorActionPreference = 'SilentlyContinue'
+$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$home2 = Join-Path $env:LOCALAPPDATA 'TruckNavPro'
+$cfgPath = Join-Path $home2 'settings.json'
+$logPath = Join-Path $home2 'autostart.log'
+$port = 8091
+$grace = if ($env:TNP_HELPER_GRACE) { [int]$env:TNP_HELPER_GRACE } else { 60 }   # seconds after the game closes
+$tick = if ($env:TNP_HELPER_TICK) { [int]$env:TNP_HELPER_TICK } else { 5 }
+New-Item -ItemType Directory -Path $home2 -Force | Out-Null
+. (Join-Path $root 'server\find-pithouse.ps1')
+
+# only one copy of this helper at a time
+$created = $false
+$mutex = [System.Threading.Mutex]::new($true, 'TruckNavProAutostartWatcher', [ref]$created)
+if (-not $created) { exit }
+
+function Log($msg) {
+  try {
+    if ((Test-Path $logPath) -and (Get-Item $logPath).Length -gt 200KB) { Move-Item $logPath "$logPath.old" -Force }
+    Add-Content -Path $logPath -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $msg)
+  } catch {}
+}
+function Get-Cfg {
+  $c = @{ trucknav = $true; moza = $false; mozaPath = ''; mozaClose = $true }
+  try { $j = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $c[$p.Name] = $p.Value } } catch {}
+  return $c
+}
+function Test-PortInUse { return [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
+
+Log "helper started (app folder: $root)"
+$server = $null; $goneSince = $null
+$mozaProc = $null; $mozaOurs = $false; $mozaHandled = $false
+
+while ($true) {
+  $cfg = Get-Cfg
+  $game = Get-Process -Name 'amtrucks', 'eurotrucks2' -ErrorAction SilentlyContinue
+  $ours = ($server -ne $null) -and (-not $server.HasExited)
+
+  if ($game) {
+    $goneSince = $null
+    # TruckNav Pro (unless it is already running: ours, or started by hand)
+    if ($cfg.trucknav -and -not $ours -and -not (Test-PortInUse)) {
+      $server = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'title TruckNav Pro && node server\server.mjs' `
+        -WorkingDirectory $root -WindowStyle Minimized -PassThru
+      Log 'game detected: started TruckNav Pro'
+    }
+    # MOZA Pit House, once per game session
+    if ($cfg.moza -and -not $mozaHandled) {
+      $mozaHandled = $true
+      $exe = [string]$cfg.mozaPath
+      if (-not (Test-PitHouseExe $exe)) { # missing, or an older version saved the installer instead of the app: find the app again
+        $found = Find-PitHouse
+        if ($found) {
+          Log "MOZA Pit House: using $found (was: $exe)"; $exe = $found
+          try { $c2 = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json; $c2.mozaPath = $found; $c2 | ConvertTo-Json | Set-Content -LiteralPath $cfgPath -Encoding UTF8 } catch {}
+        }
+      }
+      if (-not (Test-PitHouseExe $exe)) { Log 'MOZA Pit House: program not found - run enable-moza.bat again' }
+      else {
+        $name = [IO.Path]::GetFileNameWithoutExtension($exe)
+        if (Get-Process -Name $name -ErrorAction SilentlyContinue) { $mozaOurs = $false; Log 'MOZA Pit House was already open: leaving it alone' }
+        else {
+          try {
+            $mozaProc = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru -ErrorAction Stop
+            $mozaOurs = $true; Log 'game detected: started MOZA Pit House'
+          } catch { Log "MOZA Pit House could not start: $($_.Exception.Message)" }
+        }
+      }
+    }
+  }
+  elseif ($ours -or $mozaHandled) {
+    if ($goneSince -eq $null) { $goneSince = Get-Date }
+    elseif (((Get-Date) - $goneSince).TotalSeconds -gt $grace) {
+      if ($ours) { & taskkill.exe /PID $server.Id /T /F | Out-Null; $server = $null; Log 'game closed: stopped TruckNav Pro' }
+      if ($mozaOurs -and $cfg.mozaClose -and $cfg.mozaPath) {
+        $name = [IO.Path]::GetFileNameWithoutExtension([string]$cfg.mozaPath)
+        $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+        foreach ($p in $procs) { [void]$p.CloseMainWindow() }                 # ask it to close nicely first
+        $t = 0; while ($t -lt [math]::Min(15, $grace) -and (Get-Process -Name $name -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds 1; $t++ }
+        $left = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+        if ($left.Count) { $left | Stop-Process -Force -ErrorAction SilentlyContinue }  # it may hide in the tray instead of closing
+        if (Get-Process -Name $name -ErrorAction SilentlyContinue) { Log 'game closed: could not close MOZA Pit House' } else { Log 'game closed: closed MOZA Pit House' }
+      }
+      $mozaHandled = $false; $mozaOurs = $false; $mozaProc = $null; $goneSince = $null
+    }
+  }
+  Start-Sleep -Seconds $tick
+}

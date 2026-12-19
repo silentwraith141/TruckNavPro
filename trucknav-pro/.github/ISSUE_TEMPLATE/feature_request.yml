@@ -1,0 +1,16 @@
+name: Feature idea
+description: Suggest something new for TruckNav Pro
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Describe the feature and how you'd use it while driving.
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: For which game?
+      options: [Both, American Truck Simulator, Euro Truck Simulator 2]
