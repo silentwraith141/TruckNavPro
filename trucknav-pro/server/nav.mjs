@@ -255,28 +255,82 @@ export function arrivalSide(route, place) {
   return delta > 0 ? 'right' : 'left';
 }
 
-// Project the truck onto the route. Returns progress info.
-export function trackProgress(route, x, y) {
-  const { xs, ys, cumD, cumT } = route;
-  const n = xs.length;
-  if (n < 2) return null;
-  const from = Math.max(0, route.progressIdx - 8), to = Math.min(n - 2, route.progressIdx + 400);
-  let best = Infinity, bi = from, bt = 0;
-  for (let i = from; i <= to; i++) {
-    const ax = xs[i], ay = ys[i], dx = xs[i + 1] - ax, dy = ys[i + 1] - ay;
-    const L = dx * dx + dy * dy;
-    let t = L ? ((x - ax) * dx + (y - ay) * dy) / L : 0;
-    t = Math.max(0, Math.min(1, t));
-    const d = Math.hypot(ax + t * dx - x, ay + t * dy - y);
-    if (d < best) { best = d; bi = i; bt = t; }
+// The route as tracked (2.13.4): the road's real curves (the drawn line, ~0.4 m accurate), not straight lines between
+// road points that can be hundreds of metres apart. Each point carries its distance along the route (the map's road
+// lengths, shared out along the curve) and the road piece it's on. Built once per route shape, nothing shown or said.
+export function routeTrack(route) {
+  if (route._track && route._trackFor === route.draw && route._trackN === route.xs.length) return route._track;
+  const { xs, ys, cumD } = route, n = xs.length, D = route.draw;
+  const tx = [], ty = [], ta = [], tsg = [];
+  // the drawn line's points inside each road piece (0 < t < 1), in order
+  const inner = new Map();
+  if (D && D.s && D.c) for (let q = 0; q < D.s.length; q++) {
+    const sg = D.s[q], t = D.t[q]; if (!(t > 0 && t < 1) || sg < 0 || sg >= n - 1) continue;
+    let a = inner.get(sg); if (!a) inner.set(sg, (a = [])); a.push(D.c[2 * q], D.c[2 * q + 1]);
   }
-  route.progressIdx = bi;
-  const along = cumD[bi] + bt * (cumD[bi + 1] - cumD[bi]);
+  for (let sg = 0; sg < n - 1; sg++) {
+    const pts = [xs[sg], ys[sg], ...(inner.get(sg) || []), xs[sg + 1], ys[sg + 1]];
+    const m = pts.length / 2, len = [0];
+    for (let k = 1; k < m; k++) len.push(len[k - 1] + Math.hypot(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]));
+    const L = len[m - 1] || 1, chord = Math.hypot(xs[sg + 1] - xs[sg], ys[sg + 1] - ys[sg]);
+    const ok = len[m - 1] >= chord - 0.5 && len[m - 1] <= chord * 1.8 + 5; // a curve that wanders off: use the straight line
+    const last = ok ? m - 1 : 1;
+    for (let k = 0; k < last; k++) {
+      const kk = ok ? k : 0;
+      tx.push(pts[2 * kk]); ty.push(pts[2 * kk + 1]); ta.push(cumD[sg] + (ok ? len[k] / L : 0) * (cumD[sg + 1] - cumD[sg])); tsg.push(sg);
+    }
+  }
+  tx.push(xs[n - 1]); ty.push(ys[n - 1]); ta.push(cumD[n - 1]); tsg.push(Math.max(0, n - 2));
+  const T = { x: Float64Array.from(tx), y: Float64Array.from(ty), a: Float64Array.from(ta), s: Int32Array.from(tsg) };
+  route._track = T; route._trackFor = route.draw; route._trackN = n; route.trackIdx = 0; route.trackAlong = null; // new shape: find the truck afresh
+  return T;
+}
+
+// Project the truck onto the route. Returns progress info.
+// 2.13.4: onto the road's real curves (routeTrack), so the distance to the next turn and the distance off the route are
+// right on bends too. It stays with the stretch you're driving: a later part of the route that passes close by
+// (a loop, a ramp back under the road, a yard next to the street) only wins when you're clearly on it.
+export function trackProgress(route, x, y) {
+  const { cumD, cumT } = route;
+  const n = route.xs.length;
+  if (n < 2) return null;
+  const T = routeTrack(route), m = T.x.length;
+  const first = route.trackAlong == null, cur = first ? 0 : route.trackAlong;
+  let j0 = first ? 0 : Math.min(route.trackIdx || 0, m - 2); while (j0 > 0 && T.a[j0] > cur - 80) j0--;
+  const win = [], best = { d: Infinity, j: j0, f: 0 }, cont = { d: Infinity, j: j0, f: 0 }, early = { d: Infinity, j: j0, f: 0, a0: null };
+  for (let j = j0; j < m - 1; j++) {
+    if (!first && T.a[j] > cur + 6000) break;
+    const ax = T.x[j], ay = T.y[j], dx = T.x[j + 1] - ax, dy = T.y[j + 1] - ay, L = dx * dx + dy * dy;
+    const f = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+    const d = Math.hypot(ax + f * dx - x, ay + f * dy - y);
+    if (d < best.d) Object.assign(best, { d, j, f });
+    const a = T.a[j] + f * (T.a[j + 1] - T.a[j]);
+    if (!first && a >= cur - 80 && a <= cur + 150 && d < 35) win.push({ d, j, f, a }); // the truck moves a few metres per update
+    // the first time (a new route, planned from where the truck is): the earliest stretch near the truck, not a later
+    // part of the route that happens to pass a few metres closer
+    if (first && d < 35 && (early.a0 == null || a <= early.a0 + 400)) { if (early.a0 == null) early.a0 = a; if (d < early.d) Object.assign(early, { d, j, f }); }
+  }
+  // staying on your stretch: start at the piece where you just were and slide along the route to the nearest point from
+  // there (a different stretch a little closer, like the street back from a loop, doesn't pull you over)
+  if (win.length) {
+    let k = 0; for (let q = 1; q < win.length; q++) if (Math.abs(win[q].a - cur) < Math.abs(win[k].a - cur)) k = q;
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const q of [k - 1, k + 1]) if (q >= 0 && q < win.length && Math.abs(win[q].j - win[k].j) === 1 && win[q].d < win[k].d - 1e-6) { k = q; moved = true; break; }
+    }
+    Object.assign(cont, win[k]);
+  }
+  const pick = first ? (early.a0 != null && early.d <= best.d + 15 ? early : best) : cont.d < 35 && !(best.d < cont.d - 15) ? cont : best;
+  const along = T.a[pick.j] + pick.f * (T.a[pick.j + 1] - T.a[pick.j]);
+  route.trackIdx = pick.j; route.trackAlong = along;
+  const bi = T.s[pick.j]; route.progressIdx = bi;
+  const bt = cumD[bi + 1] > cumD[bi] ? Math.max(0, Math.min(1, (along - cumD[bi]) / (cumD[bi + 1] - cumD[bi]))) : 0;
+  const best0 = pick.d;
   const tAlong = cumT[bi] + bt * (cumT[bi + 1] - cumT[bi]);
   const next = route.maneuvers.find((m) => m.d > along + 5) || route.maneuvers[route.maneuvers.length - 1];
   const after = route.maneuvers.find((m) => m.d > next.d + 1) || null;
   return {
-    offset: best, idx: bi, along,
+    offset: best0, idx: bi, along,
     remainD: Math.max(0, route.totalD - along), remainT: Math.max(0, route.totalT - tAlong),
     next: next ? { ...next, dist: Math.max(0, next.d - along) } : null,
     then: after && after.d - next.d < 400 ? { type: after.type, mod: after.mod, label: after.label, road: after.road, exitNo: after.exitNo, angle: after.angle, rb: after.rb } : null,

@@ -822,5 +822,8 @@
  "Exit the roundabout": "Sortez du rond-point",
  "Exit the roundabout onto {road}": "Sortez du rond-point vers {road}",
  "Your destination is on the right": "Votre destination est sur la droite",
- "Your destination is on the left": "Votre destination est sur la gauche"
+ "Your destination is on the left": "Votre destination est sur la gauche",
+ "Cruise": "Régulateur",
+ "Cruise control": "Régulateur de vitesse",
+ "Position marker": "Marqueur de position"
 }

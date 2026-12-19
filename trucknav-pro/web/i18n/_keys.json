@@ -821,5 +821,8 @@
  "Exit the roundabout",
  "Exit the roundabout onto {road}",
  "Your destination is on the right",
- "Your destination is on the left"
+ "Your destination is on the left",
+ "Cruise",
+ "Cruise control",
+ "Position marker"
 ]

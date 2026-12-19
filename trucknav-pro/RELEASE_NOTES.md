@@ -1,12 +1,24 @@
 Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulator and Euro Truck Simulator 2, built from **your own game map** and shown on an iPad, tablet, phone or a second window on your PC.
 
 ## Install
-1. Download **TruckNavPro-2.13.3.zip** below (under Assets) and extract it.
+1. Download **TruckNavPro-2.13.4.zip** below (under Assets) and extract it.
 2. Run **TruckNav Pro Setup.bat** and click **Install**. It installs the tools it needs, unpacks your game map and adds the game plugins.
 3. On your iPad, open Safari, go to the address Setup shows, and tap **Start Navigation**.
 
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
+
+## New in 2.13.4
+Your maps stay as they are (no map refresh needed).
+- **A truck instead of the arrow.** Your position on the map is now a little semi seen from above, pointing the way
+  you drive, in your marker colour. Prefer the arrow? Settings → Appearance → Position marker.
+- **Cruise control speed** shows next to the speed limit and your speed while cruise control is on, and is hidden
+  when it's off.
+- **More accurate guidance.** Your position is now followed along the road's real curves instead of straight lines
+  between road points that can be hundreds of metres apart. Distances to the next turn and the timing of the spoken
+  prompts are right on bends too, and a long curve no longer looks like leaving the route. Off-route is noticed
+  sooner (35 m instead of 45 m, twice as fast when you're well clear), and a part of the route that passes close by
+  later on (a loop, the street back from a yard) can no longer make TruckNav Pro jump ahead and say you've arrived.
 
 ## New in 2.13.3
 Better spoken directions. Your maps stay as they are (no map refresh needed).

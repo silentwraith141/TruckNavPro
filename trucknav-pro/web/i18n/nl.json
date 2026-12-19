@@ -822,5 +822,8 @@
  "Exit the roundabout": "Verlaat de rotonde",
  "Exit the roundabout onto {road}": "Verlaat de rotonde naar {road}",
  "Your destination is on the right": "Je bestemming is aan de rechterkant",
- "Your destination is on the left": "Je bestemming is aan de linkerkant"
+ "Your destination is on the left": "Je bestemming is aan de linkerkant",
+ "Cruise": "Cruise",
+ "Cruise control": "Cruisecontrol",
+ "Position marker": "Positiemarkering"
 }

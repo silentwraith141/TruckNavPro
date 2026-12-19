@@ -822,5 +822,8 @@
  "Exit the roundabout": "Zjedź z ronda",
  "Exit the roundabout onto {road}": "Zjedź z ronda w {road}",
  "Your destination is on the right": "Cel jest po prawej stronie",
- "Your destination is on the left": "Cel jest po lewej stronie"
+ "Your destination is on the left": "Cel jest po lewej stronie",
+ "Cruise": "Tempomat",
+ "Cruise control": "Tempomat",
+ "Position marker": "Znacznik pozycji"
 }

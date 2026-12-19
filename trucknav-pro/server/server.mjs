@@ -639,8 +639,10 @@ function tick() {
       if (sim.on && tele.job && nav.source === 'job') finance.simDelivered(tele.game, tele.job.income, tele.time, tele.job.comp); // the simulator pays on arrival
     }
     if (nav.arrived && Date.now() - nav.arrivedAt > 20000) clearRoute();
-    else if (p && !nav.arrived && p.offset > 45 && tele.speed > 1) {
-      nav.route.offCount++;
+    // off the route (2.13.4): the distance is now measured to the road's real curve, so a tighter limit is safe and a
+    // bend no longer looks like leaving the route; well clear of it, it counts twice as fast
+    else if (p && !nav.arrived && p.offset > 35 && tele.speed > 1) {
+      nav.route.offCount += p.offset > 80 ? 2 : 1;
       // following the game's route: the game replans by itself, so give it time before we step in
       const wait = nav.source === 'game' ? 40 : 5;
       if (nav.route.offCount >= wait && Date.now() - nav.lastReroute > 4000) {

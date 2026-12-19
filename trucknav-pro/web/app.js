@@ -9,7 +9,7 @@ document.querySelectorAll('.ic-slot[data-icon]').forEach((el) => (el.innerHTML =
 // ============================================================ settings (per game, like the original)
 const DEFAULT_PROFILE = {
   truckPaint: '#b3121b', themeColor: '#0ea674', textTheme: 'dark', routeColor: '#0ea674', roadColor: '#515151', backgroundColor: '#1a1a1a', landColor: '#232323',
-  arrowColor: '#0ea674', discColor: '#1f1f1f', discEnabled: true, rimColor: '#ffffff', outerRimEnabled: true, glowColor: '#0ea674', glowEnabled: false,
+  arrowColor: '#0ea674', markerShape: 'truck', discColor: '#1f1f1f', discEnabled: true, rimColor: '#ffffff', outerRimEnabled: true, glowColor: '#0ea674', glowEnabled: false,
   natureLayer: true, laneDetail: true, trafficIcons: true, mapStyle: 'auto',
   units: 'imperial', turnNav: true, voiceNav: true, voiceName: '', fontFamily: 'Jakarta', routeMode: 'best',
 };
@@ -309,7 +309,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.13.3';
+const PAGE_VER = '2.13.4';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -430,6 +430,9 @@ function updateDrive() {
     $('limit').classList.toggle('eu', !imperial());
     $('limit-v').textContent = lim || '';
     $('speedcard').classList.toggle('over', window.Extras ? Extras.speedCheck(speedNum(t.speed), lim) : false);
+    // active cruise control speed (2.13.4), next to the speed; hidden while cruise control is off
+    const cr = t.trip && t.trip.cruise > 0.5 ? speedNum(t.trip.cruise) : 0;
+    $('cruise').classList.toggle('hidden', !cr); $('cruise-v').textContent = cr || '';
   }
   $('speedwrap').classList.toggle('hidden', !SET.drivingHud);
   // maneuver card / search bar
@@ -683,7 +686,7 @@ function renderSettings() {
       ${row('State lines', zl('zStates', 0, true), range('zStates', 0, 95, 1))}
       <button class="btn" id="reset-zoom" style="width:100%;margin-top:6px">Reset these to defaults</button></div></div>
       <div class="set-sec"><h3>Truck marker</h3><div class="set-group">
-      ${row('Arrow', '', color('arrowColor'))}${row('Show disc', 'Circle behind the arrow', `<div style="display:flex;gap:10px;align-items:center">${color('discColor')}${tog('discEnabled')}</div>`)}
+      ${row('Position marker', '', `<select data-sel="markerShape"><option value="truck"${p.markerShape !== 'arrow' ? ' selected' : ''}>Truck</option><option value="arrow"${p.markerShape === 'arrow' ? ' selected' : ''}>Arrow</option></select>`)}${row('Arrow', '', color('arrowColor'))}${row('Show disc', 'Circle behind the arrow', `<div style="display:flex;gap:10px;align-items:center">${color('discColor')}${tog('discEnabled')}</div>`)}
       ${row('Outer rim', '', `<div style="display:flex;gap:10px;align-items:center">${color('rimColor')}${tog('outerRimEnabled')}</div>`)}</div></div>
       <button class="btn" id="reset-look" style="width:100%">Reset to defaults</button>`;
   } else if (setView === 'navigation') {
@@ -2093,9 +2096,20 @@ function drawTruck(x, y, h) {
   const p = P(), [sx, sy] = w2s(x, y), s = SET.markerSize / 40;
   uctx.setTransform(udpr, 0, 0, udpr, sx * udpr, sy * udpr); if (G3) uctx.scale(1, 0.7); uctx.rotate((h - S.view.rot) * Math.PI / 180); uctx.scale(s, s);
   if (p.discEnabled) { uctx.beginPath(); uctx.arc(0, 0, 22, 0, Math.PI * 2); uctx.fillStyle = p.discColor; uctx.fill(); if (p.outerRimEnabled) { uctx.lineWidth = 3; uctx.strokeStyle = p.rimColor; uctx.stroke(); } }
-  uctx.beginPath(); uctx.moveTo(0, -15); uctx.lineTo(11, 11); uctx.lineTo(0, 5); uctx.lineTo(-11, 11); uctx.closePath();
-  uctx.fillStyle = p.arrowColor; uctx.fill();
-  if (!p.discEnabled && p.outerRimEnabled) { uctx.lineWidth = 2.5; uctx.strokeStyle = p.rimColor; uctx.stroke(); }
+  const rim = () => { if (!p.discEnabled && p.outerRimEnabled) { uctx.lineWidth = 2.5; uctx.strokeStyle = p.rimColor; uctx.stroke(); } };
+  if (p.markerShape === 'arrow') {
+    uctx.beginPath(); uctx.moveTo(0, -15); uctx.lineTo(11, 11); uctx.lineTo(0, 5); uctx.lineTo(-11, 11); uctx.closePath();
+    uctx.fillStyle = p.arrowColor; uctx.fill(); rim(); return;
+  }
+  // a little semi from above (2.13.4), nose pointing the way you drive: the cab with its windshield, then the trailer
+  const rr = (x0, y0, w, hh, r) => { uctx.moveTo(x0 + r, y0); uctx.arcTo(x0 + w, y0, x0 + w, y0 + hh, r); uctx.arcTo(x0 + w, y0 + hh, x0, y0 + hh, r); uctx.arcTo(x0, y0 + hh, x0, y0, r); uctx.arcTo(x0, y0, x0 + w, y0, r); uctx.closePath(); };
+  uctx.beginPath(); rr(-7, -19, 14, 12, 3.6); rr(-7.5, -5, 15, 24, 1.8); // cab, trailer
+  uctx.rect(-9.3, -15.5, 2.3, 2.2); uctx.rect(7, -15.5, 2.3, 2.2); // mirrors
+  uctx.fillStyle = p.arrowColor; uctx.fill(); rim();
+  const dark = p.discEnabled ? p.discColor : 'rgba(0,0,0,.55)';
+  uctx.beginPath(); rr(-5.4, -17.4, 10.8, 3.6, 1.3); uctx.fillStyle = dark; uctx.fill(); // windshield
+  uctx.beginPath(); for (const yy of [1, 7, 13]) { uctx.moveTo(-5.5, yy); uctx.lineTo(5.5, yy); } // the trailer's roof panels
+  uctx.lineWidth = 1.1; uctx.strokeStyle = 'rgba(0,0,0,.22)'; uctx.stroke();
 }
 const lerpAngle = (a, b, t) => { const d = ((b - a + 540) % 360) - 180; return (a + d * t + 360) % 360; };
 const baseMpp = (speed) => 0.75 + Math.min(speed, 32) * 0.1;
