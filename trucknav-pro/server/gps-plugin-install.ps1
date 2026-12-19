@@ -43,7 +43,7 @@ function Get-TelemetryDll {
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Write-Host 'Downloading the telemetry plugin (scs-telemetry.dll) from GitHub...'
-    $rel = Invoke-RestMethod -Uri $telemetryReleases -Headers @{ 'User-Agent' = 'TruckNavPro' }
+    $rel = Invoke-RestMethod -Uri $telemetryReleases -UseBasicParsing -Headers @{ 'User-Agent' = 'TruckNavPro' }
     $asset = $rel.assets | Where-Object { $_.name -match '\.(zip|dll)$' } | Select-Object -First 1
     if (-not $asset) { throw 'no download in the latest release' }
     $tmp = Join-Path $env:TEMP ('tnp-telemetry-' + [guid]::NewGuid())

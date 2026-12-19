@@ -17,6 +17,13 @@ function Refresh-Path {
   $env:Path = $parts -join ';'
 }
 
+# The output of a finished program. A program can exit while something it started still holds its output open
+# (the Microsoft Store "python" shortcut, launchers): reading to the end would then wait forever, so wait at most 2 s.
+function Get-QuickOut($o, $e) {
+  $txt = ''
+  foreach ($t in $o, $e) { try { if ($t -and $t.Wait(2000)) { $txt += $t.Result } } catch {} }
+  return $txt.Trim()
+}
 # Run a program and collect its output, but never wait longer than $sec seconds.
 function Run-Quick($exe, $argStr, $sec = 8) {
   try {
@@ -26,7 +33,7 @@ function Run-Quick($exe, $argStr, $sec = 8) {
     $p = [Diagnostics.Process]::Start($psi)
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit($sec * 1000)) { try { $p.Kill() } catch {}; Note "check: $exe $argStr took longer than $sec s - skipped"; return @{ ok = $false; out = ''; timeout = $true } }
-    return @{ ok = ($p.ExitCode -eq 0); out = ($o.Result + $e.Result).Trim(); code = $p.ExitCode }
+    return @{ ok = ($p.ExitCode -eq 0); out = (Get-QuickOut $o $e); code = $p.ExitCode }
   } catch { return @{ ok = $false; out = $_.Exception.Message } }
 }
 # Same, but start now and collect later, so several programs can be asked at the same time.
@@ -43,7 +50,7 @@ function Finish-Quick($h, $until) {
   if (-not $h -or -not $h.p) { return @{ ok = $false; out = $(if ($h) { $h.err } else { '' }) } }
   $ms = [math]::Max(0, [int]($until - (Get-Date)).TotalMilliseconds)
   if (-not $h.p.WaitForExit($ms)) { try { $h.p.Kill() } catch {}; Note "check: $($h.exe) $($h.arg) took too long - skipped"; return @{ ok = $false; out = ''; timeout = $true } }
-  return @{ ok = ($h.p.ExitCode -eq 0); out = ($h.o.Result + $h.e.Result).Trim(); code = $h.p.ExitCode }
+  try { return @{ ok = ($h.p.ExitCode -eq 0); out = (Get-QuickOut $h.o $h.e); code = $h.p.ExitCode } } catch { return @{ ok = $false; out = $_.Exception.Message } }
 }
 # Full path of a program on PATH. Programs are always run with a time limit (Run-Quick), so the Microsoft Store
 # "python" shortcut can't stall Setup; -NoStore skips WindowsApps where only real installs count.

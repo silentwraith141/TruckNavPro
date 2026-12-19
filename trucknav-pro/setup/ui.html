@@ -166,6 +166,7 @@ header .lang select option { color: #111; }
     <h2 id="p-title"></h2>
     <div class="pbar" id="p-bar"><i></i></div>
     <div class="pinfo"><span id="p-pct"></span><span id="p-left"></span></div>
+    <div id="p-conn" class="warn-box hidden"></div>
     <ul class="steps" id="p-steps"></ul>
     <div id="p-result"></div>
     <details id="p-details"><summary>Show details</summary><pre id="p-log"></pre></details>
@@ -202,11 +203,20 @@ header .lang select option { color: #111; }
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const api = async (path, body) => {
-  const r = await fetch(path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Something went wrong');
-  return j;
+// every request has a time limit, so a busy or stopped Setup engine shows a message instead of an empty window
+const api = async (path, body, sec = 20) => {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), sec * 1000);
+  try {
+    const r = await fetch(path, Object.assign({ signal: ctl.signal }, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }));
+    const txt = await r.text();
+    let j; try { j = txt ? JSON.parse(txt) : null; } catch { throw new Error(`Setup sent an answer it couldn't read (${r.status})`); }
+    if (!r.ok) throw new Error((j && j.error) || `Setup answered with an error (${r.status})`);
+    return j;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error("Setup didn't answer in time");
+    if (e instanceof TypeError) throw new Error("Can't reach the Setup engine (it may have stopped)");
+    throw e;
+  } finally { clearTimeout(t); }
 };
 const TOOL = { git: 'Git', node: 'Node.js', python: 'Python 3', vs: 'Visual Studio C++ tools' };
 let ST = null, view = 'home', logLen = 0, pollT = 0;
@@ -271,7 +281,8 @@ async function refresh() {
     $('h-error').classList.toggle('hidden', !errs.length);
     $('h-error').innerHTML = errs.length ? `Some things couldn't be checked: ${errs.map(esc).join('<br>')}` : '';
     if (view === 'home') renderHome();
-    if (ST.job && view !== 'progress') { show('progress'); startPolling(); }
+    // a job is going (or finished while this window was closed): show it straight away from this answer, then follow it
+    if (ST.job && view !== 'progress') { show('progress'); if (ST.progress) renderProgress(ST.progress); else progressWaiting(); startPolling(); }
     if (ST.checking && ST.checking.running && view === 'home') setTimeout(refresh, 1200);
   } catch (e) {
     failCount++;
@@ -375,7 +386,7 @@ async function start(path, body) {
   let first = null;
   try { first = await api(path, body); } catch (e) { alert(e.message); return; }
   finally { btns.forEach((x, i) => { x.textContent = was[i][0]; x.disabled = was[i][1]; }); }
-  logLen = 0; $('p-log').textContent = ''; $('p-result').innerHTML = '';
+  logLen = 0; pollFailSince = 0; $('p-log').textContent = ''; $('p-result').innerHTML = ''; $('p-title').textContent = ''; $('p-steps').innerHTML = ''; $('p-conn').classList.add('hidden');
   show('progress');
   if (first && first.progress) renderProgress(first.progress); // every task listed right away, before the first one starts
   startPolling();
@@ -383,15 +394,41 @@ async function start(path, body) {
 function startPolling() { clearTimeout(pollT); poll(); }
 const T = (k, v) => (window.t ? window.t(k, v || {}) : k.replace(/\{(\w+)\}/g, (_, n) => (v && v[n] != null ? v[n] : '')));
 const fmtT = (s) => { s = Math.max(0, Math.round(s)); if (s < 60) return `${s} s`; const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+// Never leave the progress page empty: until the first answer it says so, and if Setup stops answering it says that
+// too (with a way back), while it keeps trying in the background.
+let pollFailSince = 0;
+function progressWaiting() {
+  if (!$('p-title').textContent) $('p-title').textContent = T('Getting the progress from Setup…');
+  $('b-back').classList.remove('hidden'); $('b-back').textContent = 'Back to start';
+}
+function connProblem(msg) {
+  const box = $('p-conn'), secs = Math.round((Date.now() - pollFailSince) / 1000);
+  box.classList.remove('hidden');
+  box.innerHTML = secs < 45
+    ? `<b>${esc(T('Waiting for Setup…'))}</b> ${esc(msg)}. ${esc(T('A step can keep it busy for a little while; this updates by itself.'))}`
+    : `<b>${esc(T('Setup has stopped answering.'))}</b> ${esc(msg)}.<br><span class="note">${esc(T('Tools that were already being installed carry on by themselves. Close this window and run TruckNav Pro Setup again: it shows what is installed and continues from there.'))} ${esc(T('Details are in %LOCALAPPDATA%\\TruckNavPro\\setup.log'))}</span>`;
+  $('b-back').classList.remove('hidden'); $('b-back').textContent = 'Back to start';
+  $('b-close').classList.toggle('hidden', secs < 45);
+}
 async function poll() {
   let p;
-  try { p = await api('/api/progress?log=' + logLen); } catch { pollT = setTimeout(poll, 1500); return; }
-  if (!p) { show('home'); refresh(); return; }
-  renderProgress(p);
+  try { p = await api('/api/progress?log=' + logLen, undefined, 15); }
+  catch (e) {
+    if (view !== 'progress') return;
+    if (!pollFailSince) pollFailSince = Date.now();
+    progressWaiting(); connProblem(e.message);
+    clearTimeout(pollT); pollT = setTimeout(poll, 1500); return;
+  }
+  pollFailSince = 0; $('p-conn').classList.add('hidden');
+  if (view !== 'progress') return;
+  if (!p || !Array.isArray(p.steps)) { show('home'); refresh(); return; }   // nothing running (Setup was restarted)
+  try { renderProgress(p); } catch (e) { connProblem('Setup sent something unexpected: ' + e.message); }
   if (p.state === 'running') { clearTimeout(pollT); pollT = setTimeout(poll, 700); }
 }
 function renderProgress(p) {
-  $('p-title').textContent = p.title;
+  if (!p || !Array.isArray(p.steps)) return;
+  p.percent = +p.percent || 0; p.elapsed = +p.elapsed || 0; p.remaining = +p.remaining || 0;
+  $('p-title').textContent = p.title || T('Working…');
   $('p-bar').querySelector('i').style.width = p.percent + '%';
   $('p-bar').classList.toggle('failed', p.state === 'failed');
   $('p-pct').innerHTML = T('{pct} · {time} so far', { pct: `<b>${Math.floor(p.percent)}%</b>`, time: fmtT(p.elapsed) });
@@ -449,7 +486,7 @@ $('go-install').onclick = guard(() => freshThen(openInstall));
 $('go-update').onclick = guard(openUpdate);
 $('go-uninstall').onclick = guard(openUninstall);
 $('go-refresh').onclick = guard(() => start('/api/refreshmaps', {}));
-$('b-back').onclick = async () => { clearTimeout(pollT); await api('/api/clear', {}).catch(() => {}); show('home'); refresh(); };
+$('b-back').onclick = async () => { clearTimeout(pollT); pollFailSince = 0; $('p-conn').classList.add('hidden'); $('p-title').textContent = ''; $('p-steps').innerHTML = ''; $('p-result').innerHTML = ''; logLen = 0; $('p-log').textContent = ''; show('home'); await api('/api/clear', {}, 5).catch(() => {}); refresh(); };
 $('o-plugins').addEventListener('change', (e) => { e.target.dataset.auto = e.target.checked ? '' : 'off'; });
 $('b-run').onclick = () => (view === 'install' ? runInstall() : view === 'update' ? runUpdate() : runUninstall());
 $('b-cancel').onclick = () => { if (confirm('Stop now? You can run Setup again later.')) api('/api/cancel', {}); };

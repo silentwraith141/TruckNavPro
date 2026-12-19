@@ -226,6 +226,7 @@ function Get-Status([switch]$Fresh) {
     gameRunning = (Try-Part 'game' { Test-GameRunning } $false); serverRunning = (Try-Part 'server' { Test-ServerRunning } $false)
     defaultDir = $(if ($inst) { $inst } elseif ($IsWin) { 'C:\TruckNavPro' } else { Join-Path $TempDir 'TruckNavPro-test-install' })
     job = $(if ($script:Job) { $script:Job.type } else { $null })
+    progress = $(if ($script:Job) { Try-Part 'progress' { Get-Progress } $null } else { $null })
   }
 }
 
@@ -236,6 +237,8 @@ function Get-Status([switch]$Fresh) {
 $script:Job = $null
 function New-Step($title, [double]$est, [scriptblock]$action) { return @{ title = $title; est = $est; action = $action; status = 'waiting'; detail = ''; started = $null; ended = $null } }
 
+# a value put inside '...' in generated step code: double any ' so paths like C:\Users\O'Brien work
+function Esc($s) { return ([string]$s) -replace "'", "''" }
 function Quote-Arg($a) { if ($a -match '[\s"&|<>^()]' -or $a -eq '') { return '"' + ($a -replace '"', '\"') + '"' }; return $a }
 function Start-Proc($exe, [string[]]$argv, $cwd) {
   Refresh-Path
@@ -277,7 +280,7 @@ function Pump-Job {
       try { Remove-Item $j.run.log -Force -ErrorAction SilentlyContinue } catch {}
       $j.run = $null
       if ($j.cancel) { $s.status = 'failed'; $s.detail = 'Cancelled'; $j.state = 'failed'; return }
-      $okCodes = @(0); if ($s.okCodes) { $okCodes += $s.okCodes }
+      $okCodes = @(0); if ($s.okCodes) { $okCodes += $s.okCodes }; if ($j.runCodes) { $okCodes += $j.runCodes }
       if ($okCodes -contains $code) { $s.status = 'done' }
       elseif ($s.optional) { $s.status = 'skipped'; $s.detail = "optional, skipped (code $code)"; Note "optional step skipped: $($s.title) ($code)" }
       else { $s.status = 'failed'; $s.detail = "Stopped with code $code"; if ($s.hint) { $s.detail += " - $($s.hint)" }; $j.state = 'failed'; Note "step failed: $($s.title) ($code)"; return }
@@ -291,7 +294,7 @@ function Pump-Job {
       try {
         $r = & $s.action
         if ($r -is [array]) { $r = $r[-1] }
-        if ($r -is [hashtable] -and $r.proc) { $j.run = $r; return }
+        if ($r -is [hashtable] -and $r.proc) { $j.run = $r; $j.runCodes = $r.okCodes; return }
         if ($r -is [string] -and $r.StartsWith('skip')) { $s.status = 'skipped'; $s.detail = $r.Substring(5).Trim(); $s.ended = Get-Date; Add-Log ("(skipped: $($s.detail))`n") }
         else { if ($r -is [string] -and $r) { Add-Log ($r + "`n") }; $s.status = 'done'; $s.ended = Get-Date }
       } catch {
@@ -340,6 +343,25 @@ function Get-Progress {
 }
 
 # ============================================================ jobs
+# Windows marks files from a downloaded zip as "from the internet". Setup runs them with Bypass, but other tools
+# (SmartScreen, some antivirus, Node's child processes) can still balk: clear the mark on the package's files.
+function Unblock-Package($dir) {
+  if (-not $IsWin) { return }
+  try { Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue } catch {}
+}
+# Copy the program with robocopy in its own process (the setup window keeps getting answers while it copies).
+# Exit codes 0-7 mean success for robocopy.
+function Copy-AppFilesStep($from, $to) {
+  $a = (Resolve-Path -LiteralPath $from).Path.TrimEnd('\'); $b = $(if (Test-Path -LiteralPath $to) { (Resolve-Path -LiteralPath $to).Path.TrimEnd('\') } else { '' })
+  if ($a -eq $b) { return 'skip: already in place' }
+  if (-not $IsWin) { return (Copy-AppFiles $from $to) }
+  Unblock-Package $a
+  New-Item -ItemType Directory -Path $to -Force | Out-Null
+  foreach ($old in 'install-gps-plugin.bat') { Remove-Item -LiteralPath (Join-Path $to $old) -Force -ErrorAction SilentlyContinue }
+  $r = Start-Proc 'robocopy' @($a, $to.TrimEnd('\'), '/E', '/XD', (Join-Path $a 'data'), (Join-Path $a 'unpacker'), (Join-Path $a 'work'), (Join-Path $a 'node_modules'), (Join-Path $a '.git'), '/R:3', '/W:2', '/NP', '/NDL', '/NJH') $TempDir
+  $r.okCodes = @(1, 2, 3, 4, 5, 6, 7)
+  return $r
+}
 function Copy-AppFiles($from, $to) {
   if ((Resolve-Path $from).Path -eq $(if (Test-Path $to) { (Resolve-Path $to).Path } else { '' })) { return 'skip: already in place' }
   New-Item -ItemType Directory -Path $to -Force | Out-Null
@@ -388,15 +410,15 @@ function Link-UnpackerPkgs($u) {
 }
 function Repair-UnpackerSteps($u) {
   $a = New-Step 'Check the map unpacker''s packages' 120 ([scriptblock]::Create(@"
-    if (Test-UnpackerPkgs '$u') { return 'OK' }
+    if (Test-UnpackerPkgs '$(Esc $u)') { return 'OK' }
     Note 'unpacker packages missing: running npm install'
-    Start-Proc 'npm' @('install', '--ignore-scripts', '--no-audit', '--no-fund') '$u'
+    Start-Proc 'npm' @('install', '--ignore-scripts', '--no-audit', '--no-fund') '$(Esc $u)'
 "@))
   $a.hint = 'npm could not install the unpacker''s packages: check the internet connection and try again'
   $b = New-Step 'Link the map unpacker''s packages' 2 ([scriptblock]::Create(@"
-    if (Test-UnpackerPkgs '$u') { return 'skip: all linked' }
-    `$n = Link-UnpackerPkgs '$u'
-    if (Test-UnpackerPkgs '$u') { return "Repaired (`$n packages linked)" }
+    if (Test-UnpackerPkgs '$(Esc $u)') { return 'skip: all linked' }
+    `$n = Link-UnpackerPkgs '$(Esc $u)'
+    if (Test-UnpackerPkgs '$(Esc $u)') { return "Repaired (`$n packages linked)" }
     throw 'Some of the unpacker''s packages are still missing'
 "@))
   $b.hint = 'delete the folder %LOCALAPPDATA%\TruckNavPro\unpacker and run Install again: Setup then downloads a fresh copy'
@@ -410,7 +432,7 @@ function Unpacker-Steps($force) {
   $steps = @()
   if ($have -and -not $force) { $steps += New-Step 'Map unpacker' 1 { 'skip: already set up' }; return , $steps }
   if ($Test) {
-    $steps += New-Step 'Download the map unpacker' 3 { Start-Proc 'sh' @('-c', "echo Cloning...; sleep 1; mkdir -p '$u/packages/clis/parser/build'; echo done") $HomeDir }
+    $steps += New-Step 'Download the map unpacker' 3 { Start-Proc 'sh' @('-c', "echo Cloning...; sleep 1; mkdir -p '$(Esc $u)/packages/clis/parser/build'; echo done") $HomeDir }
     $steps += New-Step 'Install the unpacker''s packages' 4 { Start-Proc 'sh' @('-c', 'echo added 812 packages; sleep 2') $HomeDir }
     $steps += New-Step 'Build the unpacker''s native part' 3 { Start-Proc 'sh' @('-c', 'echo gyp info ok; sleep 1') $HomeDir }
     return , $steps
@@ -435,19 +457,19 @@ function Map-Steps($g, $appDir) {
   $u = Join-Path $HomeDir 'unpacker'; $gd = $g.dir
   $steps = @()
   if ($Test) {
-    $steps += New-Step "$name map: unpack your game files" (4 * $mul) ([scriptblock]::Create("Start-Proc 'sh' @('-c', 'echo parsing...; sleep 2; echo 192503 nodes') '$HomeDir'"))
-    $steps += New-Step "$name map: build roads and routes" (3 * $mul) ([scriptblock]::Create("Start-Proc 'sh' @('-c', 'sleep 1; echo graph ok') '$HomeDir'"))
-    $steps += New-Step "$name map: convert for TruckNav Pro" (2 * $mul) ([scriptblock]::Create("New-Item -ItemType Directory -Path '$out' -Force | Out-Null; Copy-Item -Recurse -Force (Join-Path `$env:TNP_TEST_MAPDATA '*') '$out/'; 'converted'"))
+    $steps += New-Step "$name map: unpack your game files" (4 * $mul) ([scriptblock]::Create("Start-Proc 'sh' @('-c', 'echo parsing...; sleep 2; echo 192503 nodes') '$(Esc $HomeDir)'"))
+    $steps += New-Step "$name map: build roads and routes" (3 * $mul) ([scriptblock]::Create("Start-Proc 'sh' @('-c', 'sleep 1; echo graph ok') '$(Esc $HomeDir)'"))
+    $steps += New-Step "$name map: convert for TruckNav Pro" (2 * $mul) ([scriptblock]::Create("New-Item -ItemType Directory -Path '$(Esc $out)' -Force | Out-Null; Copy-Item -Recurse -Force (Join-Path `$env:TNP_TEST_MAPDATA '*') '$(Esc $out)/'; 'converted'"))
     return , $steps
   }
   $env:NODE_OPTIONS = '--max-old-space-size=12000'
   $mem = 'usually the PC ran out of memory: close other programs (browser, game) and try again'
-  $s0 = New-Step 'Prepare the map unpacker' 2 ([scriptblock]::Create("Start-Proc 'node' @('$appDir\tools\patch-unpacker.mjs', '$u') '$appDir'")); $s0.optional = $true
-  $s1 = New-Step "$name map: unpack your game files" (420 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\parser\index.ts', '-i', '$gd', '-o', '$work\parsed') '$u'")); $s1.hint = $mem
-  $s2 = New-Step "$name map: build road shapes" (300 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'map', '-m', '$map', '-t', 'geojson', '-i', '$work\parsed', '-o', '$work\gen') '$u'")); $s2.hint = $mem
-  $s3 = New-Step "$name map: build the road network" (180 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'graph', '-m', '$map', '-i', '$work\parsed', '-o', '$work\gen') '$u'")); $s3.hint = $mem
-  $s3b = New-Step "$name map: find buildings" (150 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'footprints', '-m', '$map', '-t', 'geojson', '-i', '$work\parsed', '-o', '$work\gen') '$u'")); $s3b.optional = $true
-  $s4 = New-Step "$name map: convert for TruckNav Pro" (720 * $mul) ([scriptblock]::Create("Start-Proc 'node' @('--max-old-space-size=12000', '$appDir\tools\build-mapdata.mjs', '--game', '$id', '--parsed', '$work\parsed', '--gen', '$work\gen', '--out', '$out') '$appDir'")); $s4.hint = $mem
+  $s0 = New-Step 'Prepare the map unpacker' 2 ([scriptblock]::Create("Start-Proc 'node' @('$(Esc $appDir)\tools\patch-unpacker.mjs', '$(Esc $u)') '$(Esc $appDir)'")); $s0.optional = $true
+  $s1 = New-Step "$name map: unpack your game files" (420 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\parser\index.ts', '-i', '$(Esc $gd)', '-o', '$(Esc $work)\parsed') '$(Esc $u)'")); $s1.hint = $mem
+  $s2 = New-Step "$name map: build road shapes" (300 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'map', '-m', '$map', '-t', 'geojson', '-i', '$(Esc $work)\parsed', '-o', '$(Esc $work)\gen') '$(Esc $u)'")); $s2.hint = $mem
+  $s3 = New-Step "$name map: build the road network" (180 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'graph', '-m', '$map', '-i', '$(Esc $work)\parsed', '-o', '$(Esc $work)\gen') '$(Esc $u)'")); $s3.hint = $mem
+  $s3b = New-Step "$name map: find buildings" (150 * $mul) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'footprints', '-m', '$map', '-t', 'geojson', '-i', '$(Esc $work)\parsed', '-o', '$(Esc $work)\gen') '$(Esc $u)'")); $s3b.optional = $true
+  $s4 = New-Step "$name map: convert for TruckNav Pro" (720 * $mul) ([scriptblock]::Create("Start-Proc 'node' @('--max-old-space-size=12000', '$(Esc $appDir)\tools\build-mapdata.mjs', '--game', '$id', '--parsed', '$(Esc $work)\parsed', '--gen', '$(Esc $work)\gen', '--out', '$(Esc $out)') '$(Esc $appDir)'")); $s4.hint = $mem
   return , (@(Repair-UnpackerSteps $u) + @($s0, $s1, $s2, $s3, $s3b, $s4))
 }
 
@@ -475,17 +497,17 @@ function Refresh-MapSteps($appDir, [switch]$All) {
     $ready = (Test-Path (Join-Path $work "parsed/$($g.map)-nodes.json")) -and (Test-Path (Join-Path $work "gen/$id.geojson")) -and (Test-Path (Join-Path $work "gen/$($g.map)-graph.json"))
     if (-not $ready) {
       $msg = "skip: the unpacked game files were deleted, so tick 'Also rebuild my maps' and run Update again to get lanes, traffic lights and stop signs"
-      $steps += New-Step "$($g.name) map: add lanes, buildings and traffic lights" 1 ([scriptblock]::Create("'$msg'"))
+      $steps += New-Step "$($g.name) map: add lanes, buildings and traffic lights" 1 ([scriptblock]::Create("'$(Esc $msg)'"))
       continue
     }
     $u = Join-Path $HomeDir 'unpacker'
     if (-not $Test -and -not (Test-Path (Join-Path $work "gen/$id-footprints.geojson")) -and (Test-Path (Join-Path $u 'packages'))) {
-      $fb = New-Step "$($g.name) map: find buildings" (150 * $(if ($id -eq 'ets2') { 1.5 } else { 1.0 })) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'footprints', '-m', '$($g.map)', '-t', 'geojson', '-i', '$work\parsed', '-o', '$work\gen') '$u'")); $fb.optional = $true
+      $fb = New-Step "$($g.name) map: find buildings" (150 * $(if ($id -eq 'ets2') { 1.5 } else { 1.0 })) ([scriptblock]::Create("Start-Proc 'npx' @('tsx', 'packages\clis\generator\index.ts', 'footprints', '-m', '$($g.map)', '-t', 'geojson', '-i', '$(Esc $work)\parsed', '-o', '$(Esc $work)\gen') '$(Esc $u)'")); $fb.optional = $true
       if (-not $repaired) { $steps += @(Repair-UnpackerSteps $u); $repaired = $true }
       $steps += $fb
     }
-    if ($Test) { $s = New-Step "$($g.name) map: add lanes, buildings and traffic lights" 2 ([scriptblock]::Create("Start-Proc 'node' @('$appDir/tools/build-mapdata.mjs', '--game', '$id', '--parsed', '$work/parsed', '--gen', '$work/gen', '--out', '$out') '$appDir'")) }
-    else { $s = New-Step "$($g.name) map: add lanes, buildings and traffic lights" (600 * $(if ($id -eq 'ets2') { 1.5 } else { 1.0 })) ([scriptblock]::Create("Start-Proc 'node' @('--max-old-space-size=12000', '$appDir\tools\build-mapdata.mjs', '--game', '$id', '--parsed', '$work\parsed', '--gen', '$work\gen', '--out', '$out') '$appDir'")) }
+    if ($Test) { $s = New-Step "$($g.name) map: add lanes, buildings and traffic lights" 2 ([scriptblock]::Create("Start-Proc 'node' @('$(Esc $appDir)/tools/build-mapdata.mjs', '--game', '$id', '--parsed', '$(Esc $work)/parsed', '--gen', '$(Esc $work)/gen', '--out', '$(Esc $out)') '$(Esc $appDir)'")) }
+    else { $s = New-Step "$($g.name) map: add lanes, buildings and traffic lights" (600 * $(if ($id -eq 'ets2') { 1.5 } else { 1.0 })) ([scriptblock]::Create("Start-Proc 'node' @('--max-old-space-size=12000', '$(Esc $appDir)\tools\build-mapdata.mjs', '--game', '$id', '--parsed', '$(Esc $work)\parsed', '--gen', '$(Esc $work)\gen', '--out', '$(Esc $out)') '$(Esc $appDir)'")) }
     $s.hint = 'usually the PC ran out of memory: close the game and other programs, then run Update again'
     $steps += $s
   }
@@ -508,7 +530,7 @@ function New-InstallJob($o) {
   if (($tools | Where-Object { -not $_.ok }).Count) {
     [void]$steps.Add((New-Step 'Check the tools' 3 { Refresh-Path; $bad = @((Get-Tools) | Where-Object { -not $_.ok } | ForEach-Object { $ToolNames[$_.id] }); if ($bad.Count) { throw ("Still missing: " + ($bad -join ', ') + '. Restart the PC and run Setup again.') }; 'All tools are installed' }))
   }
-  [void]$steps.Add((New-Step 'Copy TruckNav Pro' 5 ([scriptblock]::Create("Copy-AppFiles '$PkgDir' '$dir'"))))
+  [void]$steps.Add((New-Step 'Copy TruckNav Pro' 5 ([scriptblock]::Create("Copy-AppFilesStep '$(Esc $PkgDir)' '$(Esc $dir)'"))))
   $games = Games-Now $o.gameDirs
   $script:InstallGames = $games
   $build = @($games | Where-Object { $o.maps -and ($o.maps -contains $_.id) -and $_.dir })
@@ -522,9 +544,9 @@ function New-InstallJob($o) {
     $dirs = (@($games | Where-Object { $_.dir } | ForEach-Object { $_.dir -replace "'", "''" }) -join '|')
     $s = New-Step 'Install the game plugins' 20 ([scriptblock]::Create(@"
 if (Test-GameRunning) { throw 'Close ATS / ETS2 first, then click Retry.' }
-if (`$Test) { foreach (`$g in `$script:InstallGames) { if (`$g.dir) { `$pd = Get-PluginDir `$g.dir; New-Item -ItemType Directory -Path `$pd -Force | Out-Null; Copy-Item '$PkgDir/plugin/rignav_gps.dll' `$pd; Set-Content (Join-Path `$pd 'scs-telemetry.dll') 'x' } }; return 'Plugins installed (test)' }
+if (`$Test) { foreach (`$g in `$script:InstallGames) { if (`$g.dir) { `$pd = Get-PluginDir `$g.dir; New-Item -ItemType Directory -Path `$pd -Force | Out-Null; Copy-Item '$(Esc $PkgDir)/plugin/rignav_gps.dll' `$pd; Set-Content (Join-Path `$pd 'scs-telemetry.dll') 'x' } }; return 'Plugins installed (test)' }
 # every game folder in one run (including folders typed in Setup), separated by |
-Start-Proc 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '$dir\server\gps-plugin-install.ps1', '-GameDir', '$dirs') '$dir'
+Start-Proc 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '$(Esc $dir)\server\gps-plugin-install.ps1', '-GameDir', '$dirs') '$(Esc $dir)'
 "@))
     [void]$steps.Add($s)
   }
@@ -533,25 +555,25 @@ Start-Proc 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '
   [void]$steps.Add((New-Step 'Start-with-the-game settings' 8 ([scriptblock]::Create(@"
 `$cfgPath = Join-Path `$HomeDir 'settings.json'
 `$c = Get-HelperCfg; `$c.openBrowser = `$$ob
-if (`$$mz -and -not '$mp') { throw 'MOZA Pit House was not found: enter its location or untick that option.' }
+if (`$$mz -and -not '$(Esc $mp)') { throw 'MOZA Pit House was not found: enter its location or untick that option.' }
 Write-Json `$cfgPath `$c
-if (`$Test) { `$c.trucknav = `$$tn; `$c.moza = `$$mz; `$c.mozaPath = '$mp'; `$c.watcher = (`$$tn -or `$$mz); Write-Json `$cfgPath `$c; return 'Saved (test)' }
-`$a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '$dir\server\autostart-install.ps1', '-TruckNav', '$(if ($tn) { 'on' } else { 'off' })', '-Moza', '$(if ($mz) { 'on' } else { 'off' })')
-if ('$mp') { `$a += @('-MozaPath', '$mp') }
-Start-Proc 'powershell' `$a '$dir'
+if (`$Test) { `$c.trucknav = `$$tn; `$c.moza = `$$mz; `$c.mozaPath = '$(Esc $mp)'; `$c.watcher = (`$$tn -or `$$mz); Write-Json `$cfgPath `$c; return 'Saved (test)' }
+`$a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '$(Esc $dir)\server\autostart-install.ps1', '-TruckNav', '$(if ($tn) { 'on' } else { 'off' })', '-Moza', '$(if ($mz) { 'on' } else { 'off' })')
+if ('$(Esc $mp)') { `$a += @('-MozaPath', '$(Esc $mp)') }
+Start-Proc 'powershell' `$a '$(Esc $dir)'
 "@))))
   if ($o.shortcuts) {
     [void]$steps.Add((New-Step 'Desktop shortcuts' 2 ([scriptblock]::Create(@"
 `$d = Get-DesktopDir
-New-Shortcut (Join-Path `$d 'TruckNav Pro.lnk') '$dir\start-trucknav.bat' '' '$dir' 'Start TruckNav Pro' '$dir\web\icon.ico'
-New-Shortcut (Join-Path `$d 'TruckNav Pro Setup.lnk') '$dir\TruckNav Pro Setup.bat' '' '$dir' 'Install, update or uninstall TruckNav Pro' '$dir\web\icon.ico'
-`$l = New-BrowserLauncher '$dir'; Copy-Item -LiteralPath `$l -Destination (Join-Path `$d 'TruckNav Pro window.lnk') -Force
+New-Shortcut (Join-Path `$d 'TruckNav Pro.lnk') '$(Esc $dir)\start-trucknav.bat' '' '$(Esc $dir)' 'Start TruckNav Pro' '$(Esc $dir)\web\icon.ico'
+New-Shortcut (Join-Path `$d 'TruckNav Pro Setup.lnk') '$(Esc $dir)\TruckNav Pro Setup.bat' '' '$(Esc $dir)' 'Install, update or uninstall TruckNav Pro' '$(Esc $dir)\web\icon.ico'
+`$l = New-BrowserLauncher '$(Esc $dir)'; Copy-Item -LiteralPath `$l -Destination (Join-Path `$d 'TruckNav Pro window.lnk') -Force
 'Added TruckNav Pro, TruckNav Pro window and TruckNav Pro Setup to the desktop'
 "@))))
-  } else { [void]$steps.Add((New-Step 'Browser window launcher' 1 ([scriptblock]::Create("`$l = New-BrowserLauncher '$dir'; 'ok'")))) }
+  } else { [void]$steps.Add((New-Step 'Browser window launcher' 1 ([scriptblock]::Create("`$l = New-BrowserLauncher '$(Esc $dir)'; 'ok'")))) }
   $gd = [ordered]@{}; foreach ($g in $games) { if ($g.manual) { $gd[$g.id] = $g.dir } }
   $script:InstallGameDirs = $gd
-  [void]$steps.Add((New-Step 'Finish' 1 ([scriptblock]::Create("Write-Json (Join-Path `$HomeDir 'install.json') ([ordered]@{ dir = '$dir'; version = (Get-Version '$PkgDir'); installedAt = (Get-Date).ToString('s'); gameDirs = `$script:InstallGameDirs }); 'Done'"))))
+  [void]$steps.Add((New-Step 'Finish' 1 ([scriptblock]::Create("Write-Json (Join-Path `$HomeDir 'install.json') ([ordered]@{ dir = '$(Esc $dir)'; version = (Get-Version '$(Esc $PkgDir)'); installedAt = (Get-Date).ToString('s'); gameDirs = `$script:InstallGameDirs }); 'Done'"))))
   Start-Job2 'install' $steps.ToArray() 'Installing TruckNav Pro'
   $script:Job.result = [ordered]@{ dir = $dir; ips = (Get-LanAddresses); port = $AppPort; noGame = (-not $haveGame); noMap = (-not $build.Count -and -not (@($games | Where-Object { Test-Path (Join-Path $HomeDir "data/$($_.id)/meta.json") }).Count)) }
 }
@@ -585,7 +607,7 @@ function New-UpdateJob($o) {
     (New-Step 'Check the new version' 1 { $v = Get-Version $script:U.src; $c = Get-Version $script:U.inst; "Updating from $c to $v" }),
     (New-Step 'Pause the background helper' 2 { Stop-Helper; 'ok' }),
     (New-Step 'Stop TruckNav Pro' 3 { if (-not $script:U.wasRunning) { return 'skip: it was not running' }; Stop-Server; 'Stopped (the game keeps running)' }),
-    (New-Step 'Copy the new files' 6 { Copy-AppFiles $script:U.src $script:U.inst }),
+    (New-Step 'Copy the new files' 6 { Copy-AppFilesStep $script:U.src $script:U.inst }),
     (New-Step 'Check your maps' 1 {
       # decided now, with the new version in place: which maps need new details (or a full rebuild if asked)
       $extra = @()
@@ -670,9 +692,28 @@ foreach (`$g in (Games-Now `$null)) { if (-not `$g.dir) { continue }; `$pd = Get
 }
 
 # ============================================================ web server
+# Another Setup engine may still hold the port. If it answers, it is in use: leave it. If it doesn't answer
+# (stuck), end it, so running Setup again always gives a working window.
+function Test-SetupPing($sec) {
+  try { $rq = [Net.HttpWebRequest]::Create("http://127.0.0.1:$Port/api/ping"); $rq.Timeout = $sec * 1000; $rq.Proxy = $null; $rs = $rq.GetResponse(); $rs.Close(); return $true } catch { return $false }
+}
+function Stop-OtherSetup {
+  if ($Test -or -not $IsWin) { return 0 }
+  $n = 0
+  foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'setup[\\/]setup\.ps1' })) {
+    try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; $n++ } catch {}
+  }
+  return $n
+}
 $listener = New-Object Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
-try { $listener.Start() } catch { Note "port $Port busy - setup already running?"; exit 0 }
+try { $listener.Start() } catch {
+  if (Test-SetupPing 4) { Note "port $Port busy - another Setup is running and answering: leaving it"; exit 0 }
+  $n = Stop-OtherSetup; Note "port $Port busy and the Setup there doesn't answer: ended $n stuck Setup process(es)"
+  Start-Sleep -Seconds 2
+  $listener = New-Object Net.HttpListener; $listener.Prefixes.Add("http://127.0.0.1:$Port/")
+  try { $listener.Start() } catch { Note "port $Port still busy: $($_.Exception.Message)"; exit 1 }
+}
 Load-CheckCache   # show the last results right away...
 Start-SlowCheck   # ...while checking the PC again in the background
 Note "setup started (package $PkgDir, version $(Get-Version $PkgDir))"
@@ -735,14 +776,29 @@ function Handle($ctx) {
   }
 }
 
-$pending = $listener.GetContextAsync()
+# The main loop must never stop because of one bad request or step: each part is guarded and errors are logged.
+# Windows (Edge's efficiency mode, a handheld on battery, sleep) can pause a window in the background for minutes,
+# so Setup only stops by itself after a long quiet time, and keeps a finished or failed job's result even longer.
+$pending = $listener.GetContextAsync(); $errCount = 0
 while (-not $script:quit) {
-  if ($pending.Wait(150)) { $ctx = $pending.Result; $pending = $listener.GetContextAsync(); Handle $ctx; $script:lastSeen = Get-Date }
-  Pump-Job
-  Pump-Check
-  # the setup window was closed: stop when nothing is running
-  $idle = (-not $script:Job -or $script:Job.state -ne 'running') -and -not $script:CheckRun
-  if ($idle -and ((Get-Date) - $script:lastSeen).TotalSeconds -gt 90) { Note 'window closed - exiting'; break }
+  try {
+    $got = $false; try { $got = $pending.Wait(150) } catch { Note "listener: $($_.Exception.InnerException.Message)"; $pending = $listener.GetContextAsync() }
+    if ($got) { $ctx = $null; try { $ctx = $pending.Result } catch {}; $pending = $listener.GetContextAsync(); if ($ctx) { Handle $ctx }; $script:lastSeen = Get-Date }
+    try { Pump-Job } catch {
+      Note "job error: $($_.Exception.Message)"
+      $j = $script:Job; if ($j -and $j.state -eq 'running') { $s = $(if ($j.cur -ge 0 -and $j.cur -lt $j.steps.Count) { $j.steps[$j.cur] } else { $null }); if ($s) { $s.status = 'failed'; $s.detail = $_.Exception.Message }; $j.run = $null; $j.state = 'failed' }
+    }
+    try { Pump-Check } catch { Note "check error: $($_.Exception.Message)"; $script:CheckRun = $null }
+    # the setup window was closed: stop when nothing is running
+    $running = ($script:Job -and $script:Job.state -eq 'running') -or $script:CheckRun
+    $limit = $(if ($script:Job) { 1800 } else { 600 })
+    if (-not $running -and ((Get-Date) - $script:lastSeen).TotalSeconds -gt $limit) { Note 'window closed - exiting'; break }
+    $errCount = 0
+  } catch {
+    $errCount++; Note "main loop error: $($_.Exception.Message)"
+    if ($errCount -gt 50) { Note 'too many errors - exiting'; break }
+    Start-Sleep -Milliseconds 200
+  }
 }
 $listener.Stop()
 if ($script:DeleteAfterExit -and $IsWin) {
