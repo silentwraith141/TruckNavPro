@@ -264,7 +264,15 @@ function Read-NewLog($r) {
 }
 function Add-Log($t) { if ($script:Job -and $t) { [void]$script:Job.log.Append($t); if ($script:Job.log.Length -gt 400000) { [void]$script:Job.log.Remove(0, 100000) } } }
 
+# A step list must be flat: a nested list (several steps returned as one item) is unpacked here, so it can never
+# again break the progress ("op_Addition" errors) or the step runner.
+function Get-FlatSteps($steps) {
+  $out = New-Object System.Collections.ArrayList
+  foreach ($s in @($steps)) { if ($s -is [hashtable]) { [void]$out.Add($s) } elseif ($s -is [System.Collections.IEnumerable] -and $s -isnot [string]) { foreach ($x in (Get-FlatSteps $s)) { [void]$out.Add($x) } } }
+  return , $out.ToArray()
+}
 function Start-Job2($type, $steps, $title) {
+  $steps = Get-FlatSteps $steps
   $script:Job = @{ type = $type; title = $title; steps = $steps; cur = -1; run = $null; log = (New-Object Text.StringBuilder); state = 'running'; result = $null; startedAt = (Get-Date); cancel = $false; after = $null }
   Note "job start: $type ($($steps.Count) steps)"
 }
@@ -422,7 +430,7 @@ function Repair-UnpackerSteps($u) {
     throw 'Some of the unpacker''s packages are still missing'
 "@))
   $b.hint = 'delete the folder %LOCALAPPDATA%\TruckNavPro\unpacker and run Install again: Setup then downloads a fresh copy'
-  return , @($a, $b)
+  return @($a, $b)   # two separate steps (with a leading comma they would arrive as one nested item and break the progress)
 }
 function Pin { return ((Get-Content (Join-Path $PkgDir 'tools/unpacker-pin.txt') -TotalCount 1).Trim()) }
 
@@ -614,7 +622,7 @@ function New-UpdateJob($o) {
       if ($script:U.rebuild) { foreach ($g in @((Games-Now $null) | Where-Object { $_.dir -and (Test-Path (Join-Path $HomeDir "data/$($_.id)/meta.json")) })) { $extra += Map-Steps $g $script:U.inst } }
       else { $extra = Refresh-MapSteps $script:U.inst }
       if (-not $extra.Count) { return 'skip: your maps are up to date' }
-      $j = $script:Job; $j.steps = @($j.steps[0..$j.cur]) + @($extra) + @($j.steps[($j.cur + 1)..($j.steps.Count - 1)])
+      $j = $script:Job; $j.steps = Get-FlatSteps (@($j.steps[0..$j.cur]) + @(Get-FlatSteps $extra) + @($j.steps[($j.cur + 1)..($j.steps.Count - 1)]))
       "$($extra.Count) map step(s) added"
     }),
     (New-Step 'Update the game plugins' 10 {

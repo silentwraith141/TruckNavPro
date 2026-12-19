@@ -1,15 +1,18 @@
 Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulator and Euro Truck Simulator 2, built from **your own game map** and shown on an iPad, tablet, phone or a second window on your PC.
 
 ## Install
-1. Download **TruckNavPro-2.13.1.zip** below (under Assets) and extract it.
+1. Download **TruckNavPro-2.13.2.zip** below (under Assets) and extract it.
 2. Run **TruckNav Pro Setup.bat** and click **Install**. It installs the tools it needs, unpacks your game map and adds the game plugins.
 3. On your iPad, open Safari, go to the address Setup shows, and tap **Start Navigation**.
 
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
-## New in 2.13.1
+## New in 2.13.2
 A Setup fix release; the app and your maps are unchanged (no map refresh needed).
+- **Install with a map works again.** In 2.13.0, Install (with a game ticked under Maps), Refresh map data and
+  Update with a map refresh stopped with "Method invocation failed ... op_Addition", or started in the background
+  while the Setup window stayed empty. Two of the map steps were passed along as one item and broke the progress.
 - **Setup no longer shows an empty window.** If Setup was busy or had stopped, the window could open on an empty
   progress page with only "Show details". It now shows the progress straight away, says when Setup isn't answering,
   and always has a way back.
