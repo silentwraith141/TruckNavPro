@@ -236,6 +236,25 @@ export function buildRoute(md, router, states, dest) {
   };
 }
 
+// Which side of the road the destination is on (2.13.2), for "Your destination is on the right". The road part of the
+// route ends where the yard driveway starts (or at the route's end); the destination is a little way down the driveway,
+// or else the place itself (a company, a dropped pin). '' when it's straight ahead, behind you or right on the road.
+export function arrivalSide(route, place) {
+  const { xs, ys, cumD } = route, n = xs.length; if (n < 3) return '';
+  const post = route.yard ? route.yard.post || 0 : 0, e = n - 1 - post;
+  if (e < 1) return '';
+  let px, py;
+  if (post > 0) { let j = e; while (j < n - 1 && cumD[j] - cumD[e] < 25) j++; px = xs[j]; py = ys[j]; }
+  else if (place && Number.isFinite(place.x) && Number.isFinite(place.y)) { px = place.x; py = place.y; }
+  else return '';
+  const far = Math.hypot(px - xs[e], py - ys[e]); if (far < 8 || far > 1500) return '';
+  let a = e; while (a > 0 && cumD[e] - cumD[a] < 30) a--;
+  if (cumD[e] - cumD[a] < 5) return '';
+  const delta = norm(bearing(xs[e], ys[e], px, py) - bearing(xs[a], ys[a], xs[e], ys[e]));
+  if (Math.abs(delta) < 25 || Math.abs(delta) > 160) return '';
+  return delta > 0 ? 'right' : 'left';
+}
+
 // Project the truck onto the route. Returns progress info.
 export function trackProgress(route, x, y) {
   const { xs, ys, cumD, cumT } = route;

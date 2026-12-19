@@ -813,5 +813,13 @@
  "Seamless junctions",
  "Crossroads as one surface with stop lines; ramps and splits merge into the road with lane lines that carry on",
  "Seamless road surfaces",
- "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)"
+ "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)",
+ "At the roundabout, turn right",
+ "At the roundabout, turn right onto {road}",
+ "At the roundabout, turn left",
+ "At the roundabout, turn left onto {road}",
+ "Exit the roundabout",
+ "Exit the roundabout onto {road}",
+ "Your destination is on the right",
+ "Your destination is on the left"
 ]

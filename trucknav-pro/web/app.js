@@ -93,7 +93,7 @@ function maneuverText(m, label, spoken = false) {
     case 'exit': if (m.exit && SET.exitNumbers !== false) return exitText(m, spoken); return `Take the exit on the ${side}` + (road ? ` to ${road}` : '');
     case 'ramp': return `Take the ramp on the ${side}` + (road ? ` onto ${road}` : '');
     case 'uturn': return 'Make a U-turn';
-    case 'roundabout': return (ORD[m.exitNo] ? `At the roundabout, take the ${ORD[m.exitNo]} exit` : 'Go through the roundabout') + onto;
+    case 'roundabout': return (ORD[m.exitNo] ? `At the roundabout, take the ${ORD[m.exitNo]} exit` : side === 'right' || side === 'left' ? `At the roundabout, turn ${side}` : 'Go through the roundabout') + onto;
     case 'straight': return 'Continue straight' + onto;
     case 'stop': return `Stop at ${m.label || 'waypoint'}`;
     case 'arrive': return `Arrive at ${label || 'destination'}`;
@@ -176,11 +176,13 @@ function screenLabel() {
 let activeSent = 0;
 addEventListener('pointerdown', () => { if (Date.now() - activeSent > 4000) { activeSent = Date.now(); fetch('/api/screens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: S.cid }) }).catch(() => {}); } }, { capture: true, passive: true });
 const speaksHere = () => !S.voiceCid || S.voiceCid === S.cid;
-function say(text, priority = false, here = false) {
+function say(text, priority = false, here = false, prompt = false) {
   if (!P().voiceNav || !voiceReady || !('speechSynthesis' in window)) return;
   if (!here && !speaksHere()) return; // another screen is the one that talks
   const now = Date.now(); S.saidAt = S.saidAt || new Map();
-  if (now - (S.saidAt.get(text) || 0) < 60000) return; // never the same sentence twice within a minute
+  // never the same sentence twice within a minute. Turn prompts (prompt = true) are remembered per turn instead
+  // (2.13.2): two different turns can both be "Turn right" a few seconds apart, and the second must still be said.
+  if (!prompt && now - (S.saidAt.get(text) || 0) < 60000) return;
   S.saidAt.set(text, now); if (S.saidAt.size > 60) S.saidAt.clear();
   if (priority) speechSynthesis.cancel();
   if (window.I18N) text = I18N.tr(text); // spoken in your language
@@ -212,19 +214,65 @@ function laneHint(str) {
   if (act[0] === 0) return c === 1 ? 'the left lane' : `the left ${c} lanes`;
   return c === 1 ? 'the middle lane' : 'the middle lanes';
 }
+// Spoken prompts are remembered per turn (by its place on the map) while it's ahead, so a rebuilt route doesn't repeat
+// them. 2.13.2: forgotten a few minutes after you've passed the turn, and for a new destination, so the same junction or
+// roundabout is announced again next time (before, a turn announced once stayed silent until the app was reloaded).
+const VOICE_FORGET_MS = 180000;
+const turnKey = (m) => `${m.type}:${Math.round(m.x / 25)},${Math.round(m.y / 25)}`;
+function voiceStage(key, now) {
+  S.spokenSeen = S.spokenSeen || new Map(); S.spokenAt = S.spokenAt || new Map();
+  S.spokenSeen.set(key, now);
+  if (!S.spokenSweep || now - S.spokenSweep > 15000) {
+    S.spokenSweep = now;
+    for (const [k, t] of S.spokenSeen) if (now - t > VOICE_FORGET_MS) { S.spokenSeen.delete(k); S.spoken.delete(k); S.spokenAt.delete(k); }
+  }
+  return S.spoken.get(key) || 0;
+}
+function voiceSaid(key, stage, now) { S.spoken.set(key, stage); S.spokenAt.set(key, now); }
+// On a roundabout's ring (2.13.2): how far it is to your exit, from the route. null when you're not on one.
+function ringExit(n) {
+  const r = S.route; if (!r || !r.maneuvers || n.along == null || SET.roundabouts === false) return null;
+  for (const m of r.maneuvers) {
+    if (m.type !== 'roundabout' || !(m.len > 0)) continue;
+    if (n.along >= m.d - 5 && n.along < m.d + m.len + 10) return { m, left: m.d + m.len - n.along };
+  }
+  return null;
+}
+const NOW_TYPES = new Set(['turn', 'exit', 'ramp', 'keep', 'uturn', 'roundabout']);
 function voiceTick() {
   const n = S.nav;
   if (!n || !n.next || n.arrived || !S.t || !P().turnNav || hookWaiting()) return;
-  // remember prompts by the turn's place, not the route id: a rebuilt route for the same road doesn't repeat them
-  const m = n.next, d = m.dist, v = Math.max(S.t.speed, 8), key = `${m.type}:${Math.round(m.x / 25)},${Math.round(m.y / 25)}`, stage = S.spoken.get(key) || 0;
-  const farD = v > 20 ? 1609 : 400, nearD = Math.max(v * 9, 90);
+  const now = Date.now(), v = Math.max(S.t.speed, 8);
   const lc = (t) => t.replace(/^./, (c) => c.toLowerCase());
+  const speak = (text) => say(text, false, false, true);
+  // leaving a roundabout: "Exit the roundabout" as your exit comes up (not for the 1st exit or a tiny ring: that's straight away)
+  const ring = ringExit(n);
+  if (ring && ring.m.exitNo !== 1 && ring.m.len >= 40) {
+    const rk = 'ring:' + turnKey(ring.m);
+    if (voiceStage(rk, now) < 1 && ring.left > 0 && ring.left <= Math.max(v * 3, 20)) {
+      const road = ring.m.road ? sayRoad(ring.m.road) + (ring.m.roadDir && SET.roadDir !== false ? ` ${ring.m.roadDir}` : '') : '';
+      speak(`Exit the roundabout${road ? ` onto ${road}` : ''}`); voiceSaid(rk, 1, now);
+    }
+  }
+  const m = n.next, d = m.dist, key = turnKey(m), stage = voiceStage(key, now);
+  const farD = v > 20 ? 1609 : 400, nearD = Math.max(v * 9, 90);
   const lh = laneHint(lanesNow(m)), then = (n.then ? `, then ${lc(maneuverText(n.then, n.label, true))}` : '') + (lh ? `, use ${lh}` : '');
-  if (m.type === 'arrive' || m.type === 'stop') { if (stage < 2 && d < nearD * 1.5) { say(m.type === 'stop' ? `Your stop, ${m.label}, is ahead` : 'Your destination is ahead'); S.spoken.set(key, 2); } return; }
+  if (m.type === 'arrive' || m.type === 'stop') {
+    // which side it's on (2.13.2): "Your destination is on the right", also as a heads-up further out
+    const what = m.type === 'stop' ? `Your stop, ${m.label}, is ahead` : m.side === 'right' || m.side === 'left' ? `Your destination is on the ${m.side}` : 'Your destination is ahead';
+    if (stage < 1 && m.type === 'arrive' && m.side && d <= farD && d > nearD * 1.5 + v * 6) { speak(`In ${spokenDist(d)}, ${lc(what)}`); voiceSaid(key, 1, now); }
+    else if (stage < 2 && d < nearD * 1.5) { speak(what); voiceSaid(key, 2, now); }
+    return;
+  }
   // right after a turn, when the next one is far away: "Continue on I 70 for 12 miles" (Apple Maps style)
-  if (stage < 0.5 && d > farD * 1.6) { const r = n.onRoad ? ` on ${sayRoad(n.onRoad)}` : ''; say(`Continue${r} for ${spokenDist(d)}`); S.spoken.set(key, 0.5); return; }
-  if (stage < 1 && d <= farD && d > nearD + v * 6) { say(`In ${spokenDist(d)}, ${lc(maneuverText(m, n.label, true))}${lh ? `, use ${lh}` : ''}`); S.spoken.set(key, 1); }
-  else if (stage < 2 && d <= nearD) { say(`${maneuverText(m, n.label, true)}${then}`); S.spoken.set(key, 2); }
+  if (stage < 0.5 && d > farD * 1.6) { const r = n.onRoad ? ` on ${sayRoad(n.onRoad)}` : ''; speak(`Continue${r} for ${spokenDist(d)}`); voiceSaid(key, 0.5, now); return; }
+  if (stage < 1 && d <= farD && d > nearD + v * 6) { speak(`In ${spokenDist(d)}, ${lc(maneuverText(m, n.label, true))}${lh ? `, use ${lh}` : ''}`); voiceSaid(key, 1, now); }
+  else if (stage < 2 && d <= nearD) { speak(`${maneuverText(m, n.label, true)}${then}`); voiceSaid(key, 2, now); }
+  // 2.13.2: when the turn was announced well before it (you slowed down a lot since), say it once more just before it,
+  // while there are still a few seconds to act
+  else if (stage === 2 && !m.held && NOW_TYPES.has(m.type) && d >= v * 2.5 && d <= Math.max(v * 3.5, 35) && now - (S.spokenAt.get(key) || now) >= 9000) {
+    speak(maneuverText(m, n.label, true)); voiceSaid(key, 3, now);
+  }
 }
 
 // ============================================================ server connection
@@ -261,11 +309,11 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.13.2';
+const PAGE_VER = '2.13.3';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
-  S.t = m.t; S.nav = m.nav; S.gps = m.gps; holdTurn();
+  S.t = m.t; S.nav = m.nav; S.gps = m.gps; if (S.nav && S.nav.next) S.nav.along = S.nav.next.d - S.nav.next.dist; holdTurn();
   if (!!m.yard !== !!S.yard) S.dirty = true; S.yard = m.yard || null; S.voiceCid = m.voice || null;
   S.learned = m.learned || null;
   // learned arrival times: scale the remaining times by what was learned about your driving (Settings → Navigation)
@@ -310,6 +358,7 @@ function onRoute(r) {
   for (let i = 0; i < n; i++) { route.xs[i] = r.coords[2 * i]; route.ys[i] = r.coords[2 * i + 1]; }
   if (r.draw && r.draw.c && r.draw.c.length) route.draw = { c: Float32Array.from(r.draw.c), s: Uint32Array.from(r.draw.s), t: Float32Array.from(r.draw.t) }; // smooth line along the road
   const isNew = !S.route || S.route.label !== r.label;
+  if (isNew) { S.spoken.clear(); if (S.spokenSeen) S.spokenSeen.clear(); if (S.spokenAt) S.spokenAt.clear(); }
   S.route = route;
   if (isNew && S.started) { setTimeout(() => say(`${r.source === 'game' ? 'Following your in-game route to' : 'Route found to'} ${r.label}${S.nav ? ', ' + spokenDist(S.nav.remainD) : ''}`, true), 400); S.follow = true; S.overview = false; }
   if (S.sheet) renderSheet();

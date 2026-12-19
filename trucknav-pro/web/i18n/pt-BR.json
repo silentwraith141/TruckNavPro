@@ -814,5 +814,13 @@
  "Seamless junctions": "Cruzamentos contínuos",
  "Crossroads as one surface with stop lines; ramps and splits merge into the road with lane lines that carry on": "Cruzamentos como uma só superfície com linhas de parada; rampas e bifurcações se unem à via e as faixas continuam",
  "Seamless road surfaces": "Pavimento contínuo",
- "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)": "De perto, todo o asfalto ao seu redor é uma só superfície, com linhas de borda que nunca se interrompem (mapas atualizados com a 2.13 ou mais recente)"
+ "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)": "De perto, todo o asfalto ao seu redor é uma só superfície, com linhas de borda que nunca se interrompem (mapas atualizados com a 2.13 ou mais recente)",
+ "At the roundabout, turn right": "Na rotatória, vire à direita",
+ "At the roundabout, turn right onto {road}": "Na rotatória, vire à direita para a {road}",
+ "At the roundabout, turn left": "Na rotatória, vire à esquerda",
+ "At the roundabout, turn left onto {road}": "Na rotatória, vire à esquerda para a {road}",
+ "Exit the roundabout": "Saia da rotatória",
+ "Exit the roundabout onto {road}": "Saia da rotatória para a {road}",
+ "Your destination is on the right": "Seu destino está à direita",
+ "Your destination is on the left": "Seu destino está à esquerda"
 }

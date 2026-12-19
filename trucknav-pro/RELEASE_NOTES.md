@@ -1,12 +1,27 @@
 Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulator and Euro Truck Simulator 2, built from **your own game map** and shown on an iPad, tablet, phone or a second window on your PC.
 
 ## Install
-1. Download **TruckNavPro-2.13.2.zip** below (under Assets) and extract it.
+1. Download **TruckNavPro-2.13.3.zip** below (under Assets) and extract it.
 2. Run **TruckNav Pro Setup.bat** and click **Install**. It installs the tools it needs, unpacks your game map and adds the game plugins.
 3. On your iPad, open Safari, go to the address Setup shows, and tap **Start Navigation**.
 
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
+
+## New in 2.13.3
+Better spoken directions. Your maps stay as they are (no map refresh needed).
+- **Turns and roundabouts you've driven before are announced again.** A turn that had been announced once stayed silent
+  until the app was reloaded, so driving back through the same junction or roundabout (to the pickup, then out for the
+  delivery) gave no directions. Prompts are now forgotten a few minutes after you pass the turn, and for each new destination.
+- **Leaving a roundabout.** On the ring you now hear "Exit the roundabout onto …" as your exit comes up. Where the map
+  doesn't know the exit number, it says which way to go ("At the roundabout, turn right") instead of "Go through the roundabout".
+- **"Turn right" at the turn.** When a turn was announced well before it (fast road, then braking), it's said once more
+  a few seconds before you reach it.
+- **Which side your destination is on.** "In half a mile, your destination is on the right", then "Your destination is
+  on the right" as you get close (from the yard's driveway, or the company's position).
+- **Arriving.** "You have arrived" now also needs the truck to be near the end of the route, so it can't come early when
+  the route bends back close to the road.
+- New phrases are translated in all languages.
 
 ## New in 2.13.2
 A Setup fix release; the app and your maps are unchanged (no map refresh needed).

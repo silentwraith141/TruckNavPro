@@ -814,5 +814,13 @@
  "Seamless junctions": "Nahtlose Kreuzungen",
  "Crossroads as one surface with stop lines; ramps and splits merge into the road with lane lines that carry on": "Kreuzungen als eine Fläche mit Haltelinien; Auffahrten und Abzweigungen gehen nahtlos in die Straße über, die Fahrstreifenlinien laufen weiter",
  "Seamless road surfaces": "Nahtlose Straßenflächen",
- "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)": "In der Nahansicht ist der ganze Asphalt um dich herum eine Fläche, deren Randlinien nirgends abbrechen (mit 2.13 oder neuer aktualisierte Karten)"
+ "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)": "In der Nahansicht ist der ganze Asphalt um dich herum eine Fläche, deren Randlinien nirgends abbrechen (mit 2.13 oder neuer aktualisierte Karten)",
+ "At the roundabout, turn right": "Im Kreisverkehr rechts abbiegen",
+ "At the roundabout, turn right onto {road}": "Im Kreisverkehr rechts abbiegen auf {road}",
+ "At the roundabout, turn left": "Im Kreisverkehr links abbiegen",
+ "At the roundabout, turn left onto {road}": "Im Kreisverkehr links abbiegen auf {road}",
+ "Exit the roundabout": "Den Kreisverkehr verlassen",
+ "Exit the roundabout onto {road}": "Den Kreisverkehr verlassen auf {road}",
+ "Your destination is on the right": "Dein Ziel liegt rechts",
+ "Your destination is on the left": "Dein Ziel liegt links"
 }

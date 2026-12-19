@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { MapData } from './mapdata.mjs';
 import { Router } from './router.mjs';
-import { buildRoute, trackProgress, spliceEnds } from './nav.mjs';
+import { buildRoute, trackProgress, spliceEnds, arrivalSide } from './nav.mjs';
 import { yardAt, yardPath } from './yard.mjs';
 import { mapSample } from './mapsample.mjs';
 import { decodeItems, buildGameRoute, labelForPoint } from './gameroute.mjs';
@@ -294,7 +294,7 @@ function applyGameRoute() {
   const wasOff = nav.source === 'game' && nav.route && nav.route.offCount > 0;
   const keepArrived = nav.arrived && nav.route && nav.route.dest && route0SameDest(nav.route, res.route);
   const route = res.route;
-  addYards(m.md, route);
+  addYards(m.md, route); markArrival(route);
   Object.assign(nav, { route, target: route.legs[0].target, stops: [], label: route.dest.label, source: 'game', arrived: keepArrived, error: null, progress: null });
   if (wasOff) nav.rerouted = Date.now();
   nav.progress = trackProgress(route, tele.x, tele.y);
@@ -355,7 +355,7 @@ function planChain(md, router, targets, mode) {
     all.push(...st);
     // a "nearest" search found one specific place: remember it so reroutes go to the same one
     const resolved = t.kind === 'nearest' ? { kind: 'point', x: md.x[found.target], y: md.y[found.target], label: res.label, sub: 'Nearest' } : t;
-    legs.push({ end: all.length - 1, label: res.label, short: res.short, sub: res.sub, target: resolved });
+    legs.push({ end: all.length - 1, label: res.label, short: res.short, sub: res.sub, target: resolved, place: Number.isFinite(res.x) && Number.isFinite(res.y) ? { x: res.x, y: res.y } : null });
     starts = [[found.states[found.states.length - 1], 0]];
   }
   if (all.length < 2) return { error: 'You are already there' };
@@ -367,7 +367,7 @@ function planChain(md, router, targets, mode) {
   }
   route.maneuvers.sort((a, b) => a.d - b.d);
   route.legs = legs.map((lg) => ({ ...lg, d: route.cumD[lg.end], t: route.cumT[lg.end], x: Math.round(route.xs[lg.end]), y: Math.round(route.ys[lg.end]) }));
-  addYards(md, route);
+  addYards(md, route); markArrival(route);
   return { route, legs };
 }
 
@@ -406,6 +406,13 @@ let yardsOn = true;
 // the yard the truck is in (inside it and slow, so driving past a yard on the road doesn't count)
 // in a company yard: slow, inside its area, and not on a road (2.12.14: stopped on the street next to a yard doesn't count)
 const truckYard = (md) => { if (!yardsOn || Math.abs(tele.speed) >= 10) return null; const c = yardAt(md, tele.x, tele.y, 20); if (!c) return null; const m = getMap(tele.game); if (!md._compNodes) md._compNodes = new Set(md.places.companies.map((q) => q.node).filter((n) => n != null)); return m && m.router && m.router.roadUnder(tele.x, tele.y, 0, 0, 10, md._compNodes) ? null : c; }; // the way into a yard isn't a street
+// the arrival prompt knows which side of the road the destination is on (2.13.2)
+function markArrival(route) {
+  try {
+    const lg = route.legs && route.legs[route.legs.length - 1], t = lg ? (lg.place || lg.target) : null;
+    const a = route.maneuvers.find((mv) => mv.type === 'arrive'); if (a) a.side = arrivalSide(route, t);
+  } catch (e) { log('arrival side:', e.message); }
+}
 function addYards(md, route) {
   if (!yardsOn || !route || route.xs.length < 2) return;
   if (md._hasYards === undefined) md._hasYards = md.places.companies.some((c) => c.yard);
@@ -626,7 +633,8 @@ function tick() {
       const k = gn.dist / p.remainD;
       if (k > 8 && k < 32) distScale[tele.game] = distScale[tele.game] * 0.95 + k * 0.05;
     }
-    if (p && !nav.arrived && p.remainD < 45) {
+    const nEnd = nav.route.xs.length - 1, nearEnd = Math.hypot(tele.x - nav.route.xs[nEnd], tele.y - nav.route.ys[nEnd]) < 60;
+    if (p && !nav.arrived && p.remainD < 45 && nearEnd) {
       nav.arrived = true; nav.arrivedAt = Date.now(); log('arrived');
       if (sim.on && tele.job && nav.source === 'job') finance.simDelivered(tele.game, tele.job.income, tele.time, tele.job.comp); // the simulator pays on arrival
     }

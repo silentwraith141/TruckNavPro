@@ -814,5 +814,13 @@
  "Seamless junctions": "Naadloze kruispunten",
  "Crossroads as one surface with stop lines; ramps and splits merge into the road with lane lines that carry on": "Kruispunten als één vlak met stopstrepen; op- en afritten en splitsingen lopen over in de weg en de rijstrooklijnen lopen door",
  "Seamless road surfaces": "Naadloos wegdek",
- "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)": "Van dichtbij is al het asfalt om je heen één vlak, met randlijnen die nergens onderbroken zijn (kaarten bijgewerkt met 2.13 of nieuwer)"
+ "Up close, all the asphalt round you is one shape, with edge lines that never break (maps updated with 2.13 or newer)": "Van dichtbij is al het asfalt om je heen één vlak, met randlijnen die nergens onderbroken zijn (kaarten bijgewerkt met 2.13 of nieuwer)",
+ "At the roundabout, turn right": "Sla op de rotonde rechtsaf",
+ "At the roundabout, turn right onto {road}": "Sla op de rotonde rechtsaf naar {road}",
+ "At the roundabout, turn left": "Sla op de rotonde linksaf",
+ "At the roundabout, turn left onto {road}": "Sla op de rotonde linksaf naar {road}",
+ "Exit the roundabout": "Verlaat de rotonde",
+ "Exit the roundabout onto {road}": "Verlaat de rotonde naar {road}",
+ "Your destination is on the right": "Je bestemming is aan de rechterkant",
+ "Your destination is on the left": "Je bestemming is aan de linkerkant"
 }
