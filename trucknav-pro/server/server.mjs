@@ -320,6 +320,16 @@ function applyGameRoute() {
   broadcastRoute();
 }
 
+// the game's current route, built again and taken if the truck is on it (2.13.8); false if there is none or you're off it
+function retakeGameRoute() {
+  if (!groute.items || nav.source === 'manual' || !tele.sdk) return false;
+  const near = groute.items.some((it) => Math.hypot(it.x - tele.x, it.y - tele.y) < 300);
+  if (!near) return false;
+  Object.assign(groute, { builtSeq: -1, dismissedSeq: -1, lastBuild: 0 });
+  const was = nav.route; applyGameRoute();
+  return nav.route !== was && nav.source === 'game' && !!nav.progress && nav.progress.offset < 35;
+}
+
 function resolveTarget(md, t) {
   if (t.kind === 'company') {
     const c = md.companyByKey.get(t.key);
@@ -692,12 +702,17 @@ function tick() {
       // road to start from) waits longer each time: 4 s, 8 s, 16 s ... up to a minute, instead of every 4 s
       const gap = Math.min(60000, 4000 * 2 ** (nav.rerouteStreak || 0));
       if (nav.route.offCount >= wait && Date.now() - nav.lastReroute > gap) {
-        if (nav.source === 'game') nav.source = 'job'; // plan to the same end point ourselves
         nav.rerouteStreak = Date.now() - nav.lastReroute < gap + 15000 ? (nav.rerouteStreak || 0) + 1 : 0;
         nav.lastReroute = Date.now();
-        log('off route - rerouting');
-        const r = replan(nav.source, 'reroute');
-        if (r.error) { nav.error = r.error; if (nav.route) nav.route.offCount = 0; } else nav.rerouted = Date.now();
+        // 2.13.8: you may be following the game's route (to a pin or a stop you set in game) while ours went elsewhere:
+        // take the game's route again first, and plan our own only if you're not on that either
+        if (retakeGameRoute()) { log('off route - back on the in-game route'); nav.rerouted = Date.now(); }
+        else {
+          if (nav.source === 'game') nav.source = 'job'; // plan to the same end point ourselves
+          log('off route - rerouting');
+          const r = replan(nav.source, 'reroute');
+          if (r.error) { nav.error = r.error; if (nav.route) nav.route.offCount = 0; } else nav.rerouted = Date.now();
+        }
       }
     } else if (nav.route) { nav.route.offCount = 0; if (Date.now() - nav.lastReroute > 15000) nav.rerouteStreak = 0; }
   }
@@ -1021,8 +1036,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/mode' && req.method === 'POST') {
       const b = await readBody(req);
       if (!['best', 'shortest', 'scenic'].includes(b.mode)) return json(res, 400, { error: 'Bad mode' });
-      nav.mode = b.mode;
-      const r = nav.target ? replan(nav.source === 'game' ? 'manual' : nav.source, 'mode') : { ok: true };
+      // 2.13.8: each screen sends its saved route type when it connects. That used to replan every time, which turned
+      // the game's route into one of ours to the job's end and then ignored the game's route for good: a pin or stop
+      // set on the in-game map was never followed. Now nothing changes unless the type does, and the game's own route
+      // stays the game's (its route type is the game's to choose).
+      const changed = nav.mode !== b.mode; nav.mode = b.mode;
+      if (!changed || !nav.target || nav.source === 'game') return json(res, 200, { ok: true, game: nav.source === 'game' });
+      const r = replan(nav.source, 'mode');
       return json(res, r.error ? 400 : 200, r);
     }
     if (p === '/api/meta') {

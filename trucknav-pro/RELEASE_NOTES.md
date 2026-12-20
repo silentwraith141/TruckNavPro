@@ -14,6 +14,10 @@ Your maps stay as they are (no map refresh needed).
   the route line, and being 35 m away was the only test. Driving across the route or against it now counts too, so the
   new route comes within about 30 m of the wrong turn. On the game's own route, TruckNav Pro now also takes up the
   game's reroute instead of keeping the old line.
+- **Pins on the in-game map are followed.** When a screen (iPad or PC window) connected, it sent its route type
+  (fastest / shortest), and TruckNav Pro then planned its own route to the job and stopped following the game's: a pin
+  or stop set in game was ignored, with "off route" over and over. The game's route now stays the game's, and when you
+  leave our line but are on the game's route, TruckNav Pro takes the game's route again.
 - **Stops you add in game are on the route.** A fuel, rest or repair stop added in the game's route advisor was ignored
   because the route still ended at the same place. The route now goes by the stop, in the order the game plans it.
 - **Button box and wheel buttons work.** The part of TruckNav Pro that reads controllers stopped after its first message
