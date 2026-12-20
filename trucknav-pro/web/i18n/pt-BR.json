@@ -842,5 +842,7 @@
  "Open SimHub": "Abrir o SimHub",
  "Start SimHub": "Iniciar o SimHub",
  "Opens SimHub with the game and closes it after (if it opened it)": "Abre o SimHub com o jogo e o fecha depois (se tiver sido ele a abrir)",
- "Run enable-simhub.bat on the PC once so TruckNav Pro can find SimHub.": "Execute enable-simhub.bat uma vez no PC para o TruckNav Pro encontrar o SimHub."
+ "Run enable-simhub.bat on the PC once so TruckNav Pro can find SimHub.": "Execute enable-simhub.bat uma vez no PC para o TruckNav Pro encontrar o SimHub.",
+ "Next: in-game pin": "Próximo: alfinete do jogo",
+ "Next stop": "Próxima parada"
 }

@@ -8,6 +8,13 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.13.9
+Your maps stay as they are (no map refresh needed). Run Update with the game closed, so the new GPS plugin is installed.
+- **Next stop bar for pins set in the game.** With a pin (waypoint) on the in-game map, a second bar above the trip bar
+  shows the next stop with its own arrival time, time left and distance, like the game's route advisor set to "next
+  destination". The pin is a stop on the route: it's announced as you get close and marked when you reach it. Stops you
+  add in TruckNav Pro get the same bar.
+
 ## New in 2.13.8
 Your maps stay as they are (no map refresh needed).
 - **A wrong turn in town gets you back.** Turning down the wrong street often went unnoticed: in a town you stay close to

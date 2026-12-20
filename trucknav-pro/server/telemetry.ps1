@@ -32,7 +32,7 @@ function Read-Str([int]$off) {
 }
 
 # ---- in-game GPS route (rignav_gps.dll)
-$script:rnMap = $null; $script:rnSeq = -1; $script:rnSt = -1; $script:rnNext = [DateTime]::MinValue
+$script:rnMap = $null; $script:rnSeq = -1; $script:rnSt = -1; $script:rnNext = [DateTime]::MinValue; $script:rnAdv = ''
 $RN_HDR = 128; $RN_ITEM = 24; $RN_MAX = 16000
 function Poll-Route {
   if ($script:rnMap -eq $null) {
@@ -47,6 +47,13 @@ function Poll-Route {
     [void]$hs.Read($h, 0, $RN_HDR); $hs.Dispose()
     if ([BitConverter]::ToUInt32($h, 0) -ne 0x50474e52) { return }
     $seq = [BitConverter]::ToUInt32($h, 8)
+    # 2.13.8: the route advisor's numbers (to the end and to the next pin you set in the game), sent when they change
+    $aOk = [BitConverter]::ToUInt32($h, 112)
+    $adv = if ($aOk -eq 1) { '{0:F0},{1:F0},{2:F0},{3:F0}' -f [BitConverter]::ToSingle($h, 96), [BitConverter]::ToSingle($h, 100), [BitConverter]::ToSingle($h, 104), [BitConverter]::ToSingle($h, 108) } else { '' }
+    if ($adv -ne $script:rnAdv) {
+      $script:rnAdv = $adv
+      Out-Line ('{"gnext":' + $(if ($adv) { '[' + $adv + ']' } else { 'null' }) + '}')
+    }
     if ($seq % 2 -eq 1) { return }   # plugin is writing right now
     $n = [BitConverter]::ToUInt32($h, 12); $st = [BitConverter]::ToUInt32($h, 16)
     if ($seq -eq $script:rnSeq -and $st -eq $script:rnSt) { return }
@@ -69,28 +76,6 @@ function Poll-Route {
 }
 
 
-# ---- diagnostic dump from the test build of rignav_gps.dll (2.13.8): raw route data, recorded with the drive
-$script:dbMap = $null; $script:dbSeq = 0; $script:dbNext = [DateTime]::MinValue
-function Poll-Dbg {
-  if ($script:dbMap -eq $null) {
-    if ([DateTime]::Now -lt $script:dbNext) { return }
-    $script:dbNext = [DateTime]::Now.AddSeconds(5)
-    try { $script:dbMap = [System.IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Local\RigNavRouteDbg', [System.IO.MemoryMappedFiles.MemoryMappedFileRights]::Read) } catch { return }
-  }
-  try {
-    $hs = $script:dbMap.CreateViewStream(0, 32, [System.IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
-    $h = New-Object byte[] 32; [void]$hs.Read($h, 0, 32); $hs.Dispose()
-    if ([BitConverter]::ToUInt32($h, 0) -ne 0x44474e52) { return }
-    $seq = [BitConverter]::ToUInt32($h, 8); $used = [BitConverter]::ToUInt32($h, 12)
-    if ($seq % 2 -eq 1 -or $seq -eq $script:dbSeq -or $used -le 32 -or $used -gt 2097152) { return }
-    $vs = $script:dbMap.CreateViewStream(0, $used, [System.IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
-    $data = New-Object byte[] $used; $got = 0; while ($got -lt $used) { $r = $vs.Read($data, $got, $used - $got); if ($r -le 0) { break }; $got += $r }; $vs.Dispose()
-    if ([BitConverter]::ToUInt32($data, 8) -ne $seq) { return }   # changed while reading: next time
-    $script:dbSeq = $seq
-    Out-Line ('{"gdbg":{"seq":' + $seq + ',"b64":"' + [Convert]::ToBase64String($data, 0, $got) + '"}}')
-  } catch { $script:dbMap = $null }
-}
-
 # ---- trailers for hitch assist: up to 10 trailer slots of 1560 bytes from offset 6000
 function Read-Trailers {
   $list = @()
@@ -111,7 +96,6 @@ function Read-Trailers {
 $tick = 0
 while ($true) {
   if (($tick++ % 5) -eq 0) { Poll-Route }
-  if (($tick % 10) -eq 3) { Poll-Dbg }
   $o = [ordered]@{
     connected = $true
     sdk       = $acc.ReadBoolean(0)

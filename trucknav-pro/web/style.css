@@ -66,6 +66,15 @@ button { cursor: pointer; }
 
 #compact { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(86px + var(--safe-b)); display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; min-height: 52px; max-width: calc(100% - 24px); font-size: var(--trip-font); font-weight: 750; white-space: nowrap; }
 #compact.special { border-color: var(--warn); }
+/* next stop above the trip bar (2.13.8): a pin set in the game, or a stop added here */
+#nextstop { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(146px + var(--safe-b)); display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 12px; max-width: calc(100% - 24px); font-size: calc(var(--trip-font) * .85); font-weight: 750; white-space: nowrap; border-radius: 16px; }
+#nextstop.hidden { display: none; }
+#nextstop .ns-ic { color: var(--theme); display: flex; }
+#nextstop .ns-name { display: flex; flex-direction: column; line-height: 1.1; margin-right: 12px; min-width: 0; max-width: 34vw; }
+#nextstop .ns-name b { overflow: hidden; text-overflow: ellipsis; } #nextstop .ns-name small { color: var(--muted); font-size: .75em; font-weight: 600; }
+#nextstop .eta { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.05; margin-right: 16px; }
+#nextstop .eta b { font-size: 1.15em; font-weight: 800; } #nextstop .eta small { color: var(--muted); font-size: .78em; font-weight: 600; }
+body.cp #nextstop { bottom: calc(74px + var(--safe-b)); }
 #c-icon { color: var(--theme); }
 #c-info { display: flex; align-items: baseline; gap: 6px; overflow: hidden; }
 #c-info .u { color: var(--muted); font-size: .75em; font-weight: 600; }

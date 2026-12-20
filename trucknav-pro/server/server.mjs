@@ -155,7 +155,7 @@ function startTelemetry() {
       if (!line) continue;
       try {
         const r = JSON.parse(line);
-        if (!REPLAY) recorder.write(line, !!(r.groute || r.gdbg || (r.connected && r.sdk)));
+        if (!REPLAY) recorder.write(line, !!(r.groute || r.gnext || (r.connected && r.sdk)));
         if (onTeleLine(r, st)) continue;
       } catch { /* partial line */ }
     }
@@ -167,7 +167,7 @@ function startTelemetry() {
 const teleState = { warned: false, revLogged: false };
 function onTeleLine(r, st = teleState) {
         if (r.groute) { onGameRoute(r.groute); return true; }
-        if (r.gdbg) return true; // test plugin's raw route data: only recorded (2.13.8)
+        if ('gnext' in r) { onAdvisor(r.gnext); return true; }
         applyRaw(r);
         finance.onRaw(tele.game, r);
         tele.hitch = r.connected ? updateHitch(hitch, r, log) : null;
@@ -268,6 +268,28 @@ function onGameRoute(g) {
   } else groute.items = null;
 }
 
+// The route advisor's numbers from the GPS plugin (2.13.8): [to the end: game metres, game seconds, to the next pin:
+// metres, seconds], or null. A pin you set on the in-game map is where the distance to the end is total - next.
+function onAdvisor(a) { groute.adv = Array.isArray(a) && a.length === 4 && a[0] > 0 ? { td: a[0], tt: a[1], nd: a[2], nt: a[3] } : null; }
+// distance (game metres) from the next pin to the end of the route, or null when no pin is set
+const pinToEnd = () => { const a = groute.adv; return a && a.nd < a.td - 300 ? a.td - a.nd : null; };
+const samePin = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < 800);
+// put the pin on the route as a stop: the road point whose distance to the end matches, then the nearest route point
+function addGamePin(md, route, items) {
+  const pe = pinToEnd(); groute.pinUsed = pe;
+  if (pe == null || !items.length) return;
+  let k = 0; for (let i = 1; i < items.length; i++) if (Math.abs(items[i].d - pe) < Math.abs(items[k].d - pe)) k = i;
+  const px = items[k].x, py = items[k].y; let bi = -1, bd = Infinity;
+  for (let i = 1; i < route.xs.length - 1; i++) { const d = Math.hypot(route.xs[i] - px, route.ys[i] - py); if (d < bd) { bd = d; bi = i; } }
+  if (bi < 0 || bd > 80) return;
+  const pl = labelForPoint(md, null, px, py).label || 'Pin', [short, ...rest] = pl.split(', ');
+  const pinLeg = { end: bi, label: pl, short, sub: rest.join(', ') || 'Pin', target: { kind: 'point', x: route.xs[bi], y: route.ys[bi], label: pl }, pin: true,
+    d: route.cumD[bi], t: route.cumT[bi], x: Math.round(route.xs[bi]), y: Math.round(route.ys[bi]) };
+  route.legs = [pinLeg, ...(route.legs || []).slice(-1)];
+  route.maneuvers.push({ i: bi, d: route.cumD[bi], type: 'stop', mod: '', label: short, x: Math.round(route.xs[bi]), y: Math.round(route.ys[bi]), angle: 0 });
+  route.maneuvers.sort((a, b) => a.d - b.d);
+}
+
 function route0SameDest(a, b) { // same destination (within 60 m)? then arriving again isn't news
   const da = a.legs && a.legs[a.legs.length - 1], db = b.legs && b.legs[b.legs.length - 1];
   return !!(da && db && Math.hypot((da.x ?? 0) - (db.x ?? 0), (da.y ?? 0) - (db.y ?? 0)) < 60);
@@ -296,7 +318,7 @@ function applyGameRoute() {
     const last = groute.items[groute.items.length - 1];
     // 2.13.8: and only when it still goes the same way. Before, the same end point was enough, so a stop added in game
     // (fuel, rest, repair) and the game's own reroute after a wrong turn were thrown away while you were near our line.
-    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && Date.now() - (nav.progressAt || 0) < 3000 && gameRouteSameWay(nav.route, groute.items, nav.progress.along)) { groute.builtSeq = groute.seq; return; }
+    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && Date.now() - (nav.progressAt || 0) < 3000 && gameRouteSameWay(nav.route, groute.items, nav.progress.along) && samePin(pinToEnd(), groute.pinUsed)) { groute.builtSeq = groute.seq; return; }
   }
   groute.lastBuild = Date.now(); groute.builtSeq = groute.seq;
   const t0 = Date.now();
@@ -313,6 +335,7 @@ function applyGameRoute() {
   const wasOff = nav.source === 'game' && nav.route && nav.route.offCount > 0, prevSig = routeSig(nav.route);
   const keepArrived = nav.arrived && nav.route && nav.route.dest && route0SameDest(nav.route, res.route);
   const route = res.route;
+  addGamePin(m.md, route, groute.items);
   addYards(m.md, route); markArrival(route);
   Object.assign(nav, { route, target: route.legs[0].target, stops: [], label: route.dest.label, source: 'game', arrived: keepArrived, error: null, progress: null });
   if (wasOff && routeSig(route) !== prevSig) nav.rerouted = Date.now();
@@ -675,10 +698,15 @@ function tick() {
     { const pr = nav.progress, rt = nav.route; // learn how long each kind of road really takes you
       if (pr && rt.speed) learner.tick({ game: tele.game, along: pr.along, routeId: rt.id, assumed: rt.speed[Math.min(rt.speed.length - 1, pr.idx + 1)], truckSpeed: tele.speed, paused: tele.paused, onRoute: pr.offset < 30 }); }
     const p = nav.progress;
-    // passed a stop? drop it from the list (the route stays the same)
-    if (p && nav.stops.length && nav.route.legs) {
+    // passed a stop (yours, or a pin set in the game)? mark it (the route stays the same)
+    if (p && nav.route.legs && (nav.stops.length || nav.source === 'game')) {
       const passed = nav.route.legs.filter((lg, i) => i < nav.route.legs.length - 1 && !lg.done && p.along >= lg.d - 45);
-      for (const lg of passed) { lg.done = true; nav.stops.shift(); nav.stopReached = { label: lg.short, at: Date.now() }; log(`reached stop: ${lg.short}`); }
+      for (const lg of passed) { lg.done = true; if (nav.stops.length) nav.stops.shift(); nav.stopReached = { label: lg.short, at: Date.now() }; log(`reached stop: ${lg.short}`); }
+    }
+    // a pin set, moved or removed in the game (2.13.8): build the game's route again with it
+    if (nav.source === 'game' && groute.items && !samePin(pinToEnd(), groute.pinUsed) && Date.now() - groute.lastBuild > 3000) {
+      log(pinToEnd() == null ? 'in-game pin: none now' : `in-game pin: ${Math.round(pinToEnd() / 1000)} km before the end`);
+      groute.pinUsed = pinToEnd(); Object.assign(groute, { builtSeq: -1, lastBuild: 0 }); applyGameRoute();
     }
     const gn = tele.gameNav;
     if (p && gn && gn.dist > 0 && (nav.source === 'job' || nav.source === 'game') && p.remainD > 2000 && p.offset < 30 && tele.game) {
@@ -798,7 +826,7 @@ function stateMsg() {
   let legs = null;
   if (r && r.legs) {
     const along = p ? p.along : 0, tAlong = p ? r.totalT - p.remainT : 0;
-    legs = r.legs.map((lg) => ({ label: lg.short, sub: lg.sub, done: !!lg.done || along >= lg.d - 45, remainD: Math.max(0, Math.round(lg.d - along)), remainT: Math.max(0, Math.round(lg.t - tAlong)) }));
+    legs = r.legs.map((lg) => ({ label: lg.short, sub: lg.sub, pin: !!lg.pin, done: !!lg.done || along >= lg.d - 45, remainD: Math.max(0, Math.round(lg.d - along)), remainT: Math.max(0, Math.round(lg.t - tAlong)) }));
   }
   return {
     t: {

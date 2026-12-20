@@ -320,7 +320,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.13.8';
+const PAGE_VER = '2.13.9';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -484,6 +484,16 @@ function updateDrive() {
     const realEta = `<div class="eta"><b>${esc(real)}</b><small>${game ? 'real ETA' : 'arrival'}</small></div>`, gameEta = game ? `<div class="eta"><b>${esc(game)}</b><small>game ETA</small></div>` : '';
     $('c-info').innerHTML = `${SET.routeTime === 'game' ? gameEta + realEta : realEta + gameEta}<div class="eta"><b>${dur}</b><small>${e.h ? 'hrs' : 'min'}</small></div><div class="eta"><b>${esc(d.v)}</b><small>${d.u}</small></div>`;
   } else $('c-info').innerHTML = `<span>${job ? 'Job: ' + esc(job.comp) : 'Free Roam'}</span>`;
+  // next stop (2.13.8): a pin set on the in-game map, or a stop you added here, before the destination. Its own ETA bar
+  // above the trip bar, like the game's route advisor set to "next destination".
+  const nx = active && !n.arrived && n.legs && n.legs.length > 1 ? n.legs.slice(0, -1).find((lg) => !lg.done) : null;
+  $('nextstop').classList.toggle('hidden', !nx);
+  if (nx) {
+    const d = dist(nx.remainD), e = hmParts(etaSec(nx.remainT)), dur = e.h ? `${e.h}:${String(e.m).padStart(2, '0')}` : String(e.m);
+    const real = clock(new Date(Date.now() + nx.remainT * 1000)).replace(/ (AM|PM)$/, ''), game = t && t.time ? gameClock(t.time + nx.remainT * gameScale() / 60).replace(/ (AM|PM)$/, '') : null;
+    const when = SET.routeTime === 'game' && game ? `<div class="eta"><b>${esc(game)}</b><small>game ETA</small></div>` : `<div class="eta"><b>${esc(real)}</b><small>${game ? 'real ETA' : 'arrival'}</small></div>`;
+    $('nextstop').innerHTML = `<span class="ns-ic">${icon('map-pin', 18)}</span><div class="ns-name"><small>${nx.pin ? 'Next: in-game pin' : 'Next stop'}</small><b data-noi18n>${esc(nx.label)}</b></div>${when}<div class="eta"><b>${dur}</b><small>${e.h ? 'hrs' : 'min'}</small></div><div class="eta"><b>${esc(d.v)}</b><small>${d.u}</small></div>`;
+  }
   $('c-chev').innerHTML = icon(S.sheet ? 'chevron-down' : 'chevron-up', 18);
   // hud
   $('h-voice').innerHTML = icon(P().voiceNav ? 'volume-2' : 'volume-x', 22); $('h-voice').classList.toggle('on', P().voiceNav);
@@ -576,7 +586,7 @@ async function renderSheet() {
     const items = [`<div class="tl-item"><div class="tl-dot">${icon('warehouse', 16)}</div><div class="tx"><b>Current location</b><small>${S.t && S.t.job ? esc(S.t.job.srcCity || '') : 'Your truck'}</small></div></div>`];
     n.legs.forEach((lg, i) => {
       const last = i === n.legs.length - 1;
-      items.push(`<div class="tl-item${lg.done ? ' done' : ''}"><div class="tl-dot">${icon(last ? 'flag-triangle-right' : lg.done ? 'check' : 'circle-dot', 16)}</div><div class="tx"><b>${esc(lg.label)}</b><small>${esc(lg.sub || '')}${lg.done ? '' : ` · ${distStr(lg.remainD)} · ${hmStr(etaSec(lg.remainT))}`}</small></div>${lg.done ? '' : `<button class="tl-x" data-rm="${i}" title="Remove">${icon('x', 16)}</button>`}</div>`);
+      items.push(`<div class="tl-item${lg.done ? ' done' : ''}"><div class="tl-dot">${icon(last ? 'flag-triangle-right' : lg.done ? 'check' : 'circle-dot', 16)}</div><div class="tx"><b>${esc(lg.label)}</b><small>${esc(lg.sub || '')}${lg.done ? '' : ` · ${distStr(lg.remainD)} · ${hmStr(etaSec(lg.remainT))}`}</small></div>${lg.done ? '' : `<button class="tl-x${lg.pin ? ' hidden' : ''}" data-rm="${i}" title="Remove">${icon('x', 16)}</button>`}</div>`);
     });
     body.innerHTML = `<p class="cat">Stops timeline</p><div class="timeline">${items.join('')}</div><button class="btn" id="add-stop" style="width:100%;margin-top:8px">${icon('plus', 18)}Add a stop</button>`;
     body.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => {

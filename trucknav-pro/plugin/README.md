@@ -8,7 +8,8 @@ game's own GPS through shared memory `Local\RigNavRoute`, which RigNav's telemet
 - Install with `3-install-game-plugins.bat` (TruckNav Pro) or `install-gps-plugin.bat` (RigNav).
 
 Shared memory layout: 128-byte header (`magic "RNGP"`, version, seq — odd while writing, count, status, total,
-updates, game name), then `count` items of 24 bytes: `uint64 node uid, float x, y, z (metres), float distance to end (metres)`.
+updates, game name, and from 2.13.8 at offset 96: `float` total distance, total time, distance and time to the next pin you set in the game,
+`uint32` valid — what the route advisor shows), then `count` items of 24 bytes: `uint64 node uid, float x, y, z (metres), float distance to end (metres)`.
 Status: 0 starting, 1 no route, 2 route, 3 unsupported game version, 4 not driving.
 
 Build from source:
