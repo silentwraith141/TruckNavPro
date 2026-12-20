@@ -69,6 +69,28 @@ function Poll-Route {
 }
 
 
+# ---- diagnostic dump from the test build of rignav_gps.dll (2.13.8): raw route data, recorded with the drive
+$script:dbMap = $null; $script:dbSeq = 0; $script:dbNext = [DateTime]::MinValue
+function Poll-Dbg {
+  if ($script:dbMap -eq $null) {
+    if ([DateTime]::Now -lt $script:dbNext) { return }
+    $script:dbNext = [DateTime]::Now.AddSeconds(5)
+    try { $script:dbMap = [System.IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Local\RigNavRouteDbg', [System.IO.MemoryMappedFiles.MemoryMappedFileRights]::Read) } catch { return }
+  }
+  try {
+    $hs = $script:dbMap.CreateViewStream(0, 32, [System.IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+    $h = New-Object byte[] 32; [void]$hs.Read($h, 0, 32); $hs.Dispose()
+    if ([BitConverter]::ToUInt32($h, 0) -ne 0x44474e52) { return }
+    $seq = [BitConverter]::ToUInt32($h, 8); $used = [BitConverter]::ToUInt32($h, 12)
+    if ($seq % 2 -eq 1 -or $seq -eq $script:dbSeq -or $used -le 32 -or $used -gt 2097152) { return }
+    $vs = $script:dbMap.CreateViewStream(0, $used, [System.IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+    $data = New-Object byte[] $used; $got = 0; while ($got -lt $used) { $r = $vs.Read($data, $got, $used - $got); if ($r -le 0) { break }; $got += $r }; $vs.Dispose()
+    if ([BitConverter]::ToUInt32($data, 8) -ne $seq) { return }   # changed while reading: next time
+    $script:dbSeq = $seq
+    Out-Line ('{"gdbg":{"seq":' + $seq + ',"b64":"' + [Convert]::ToBase64String($data, 0, $got) + '"}}')
+  } catch { $script:dbMap = $null }
+}
+
 # ---- trailers for hitch assist: up to 10 trailer slots of 1560 bytes from offset 6000
 function Read-Trailers {
   $list = @()
@@ -89,6 +111,7 @@ function Read-Trailers {
 $tick = 0
 while ($true) {
   if (($tick++ % 5) -eq 0) { Poll-Route }
+  if (($tick % 10) -eq 3) { Poll-Dbg }
   $o = [ordered]@{
     connected = $true
     sdk       = $acc.ReadBoolean(0)

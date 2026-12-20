@@ -66,6 +66,22 @@ static_assert(sizeof(RouteHeader) == 128, "header");
 static_assert(sizeof(RouteItem) == 24, "item");
 static const DWORD MAP_SIZE = sizeof(RouteHeader) + MAX_ITEMS * sizeof(RouteItem);
 
+// ------------------------------------------------------------------ diagnostic dump (2.13.8 test build)
+// To find where the game keeps the pins (waypoints) of a route and the "next destination" distance shown in the route
+// advisor, this copies raw bytes (read only) into a second shared memory, "Local\RigNavRouteDbg", which TruckNav Pro
+// records with the drive: the gps manager and the route task (0x400 bytes each), 0x100 bytes behind every pointer in
+// them, and each route item in full (0x20 bytes). Struct dumps about every 3 s, items when the route changes.
+// Layout: 32-byte header (magic "RNGD", version 1, seq odd while writing, used bytes, dumps written), then blocks of
+// { uint32 tag, uint32 len, uint64 address, len bytes }. Tags: 1 gps manager, 2 route task, 4 behind a gps manager
+// pointer, 5 behind a route task pointer, 6 route items, 7 behind a pointer one level further from the route task.
+static const uint32_t DBG_MAGIC = 0x44474e52; // "RNGD"
+static const DWORD DBG_SIZE = 2u << 20;
+#pragma pack(push, 1)
+struct DbgHeader { uint32_t magic, version; volatile uint32_t seq; uint32_t used, dumps, frame; uint64_t base; };
+#pragma pack(pop)
+static HANDLE g_dbgMap = nullptr;
+static DbgHeader* g_dbg = nullptr;
+
 // ------------------------------------------------------------------ state
 static scs_log_t g_log = nullptr;
 static HANDLE g_map = nullptr;
@@ -195,6 +211,41 @@ static bool isGameCtrl(uint64_t bc) {
   return false;
 }
 
+static bool dbgBlock(uint32_t& at, uint32_t tag, uint64_t addr, uint32_t len) {
+  if (!g_dbg || !readable(addr, len) || at + 16 + len > DBG_SIZE) return false;
+  char* p = reinterpret_cast<char*>(g_dbg) + at;
+  memcpy(p, &tag, 4); memcpy(p + 4, &len, 4); memcpy(p + 8, &addr, 8); memcpy(p + 16, reinterpret_cast<void*>(addr), len);
+  at += 16 + len; return true;
+}
+// pointers inside a dumped block that lead to readable memory outside the game's code: dump 0x100 bytes behind each
+static void dbgChildren(uint32_t& at, uint32_t tag, uint64_t addr, uint32_t len, int max) {
+  int n = 0;
+  for (uint32_t o = 0; o + 8 <= len && n < max; o += 8) {
+    uint64_t q = 0; if (!rd(addr + o, q)) continue;
+    if (q < 0x10000 || (q & 7) || (q >= g_base && q < g_base + g_size)) continue;
+    if (dbgBlock(at, tag, q, 0x100)) n++;
+  }
+}
+static uint32_t g_dbgTick = 0;
+static void dbgDump(uint64_t gps, uint64_t rt, uint64_t data, uint64_t size, bool items) {
+  if (!g_dbg) return;
+  if (!items && (++g_dbgTick % 6)) return; // structs about every 3 s
+  g_dbg->seq++; MemoryBarrier();
+  uint32_t at = sizeof(DbgHeader);
+  dbgBlock(at, 1, gps, 0x400); dbgChildren(at, 4, gps, 0x400, 96);
+  if (rt) {
+    dbgBlock(at, 2, rt, 0x400);
+    // one level further from the route task: what its pointers point to, and what those point to (arrays of pins)
+    for (uint32_t o = 0; o + 8 <= 0x400; o += 8) {
+      uint64_t q = 0; if (!rd(rt + o, q) || q < 0x10000 || (q & 7) || (q >= g_base && q < g_base + g_size)) continue;
+      if (dbgBlock(at, 5, q, 0x100)) dbgChildren(at, 7, q, 0x100, 8);
+    }
+  }
+  if (items && data && size) { uint32_t len = static_cast<uint32_t>((size > 16000 ? 16000 : size) * PHYS_ITEM_SIZE); dbgBlock(at, 6, data, len); }
+  g_dbg->used = at; g_dbg->dumps++; g_dbg->frame = g_frame; g_dbg->base = g_base;
+  MemoryBarrier(); g_dbg->seq++;
+}
+
 static void beginWrite() { g_hdr->seq++; MemoryBarrier(); }
 static void endWrite() { MemoryBarrier(); g_hdr->seq++; }
 static void setStatus(uint32_t st) {
@@ -220,7 +271,9 @@ static void update() {
   uint64_t firstNode = 0, lastNode = 0; float firstD = 0;
   rd(data, firstNode); rd(data + (size - 1) * PHYS_ITEM_SIZE, lastNode); rd(data + 0x14, firstD);
   uint64_t sig[5] = {rt, data, size, firstNode ^ lastNode, static_cast<uint64_t>(firstD * 10)};
-  if (g_hdr->status == STATUS_ROUTE && memcmp(sig, g_sig, sizeof sig) == 0) return;
+  const bool same = g_hdr->status == STATUS_ROUTE && memcmp(sig, g_sig, sizeof sig) == 0;
+  dbgDump(gps, rt, data, size, !same);
+  if (same) return;
 
   uint32_t n = 0;
   beginWrite();
@@ -266,6 +319,9 @@ RIGNAV_EXPORT SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const sc
   g_hdr->version = ROUTE_VERSION;
   snprintf(g_hdr->game, sizeof g_hdr->game, "%s", p->common.game_name ? p->common.game_name : "");
 
+  g_dbgMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, DBG_SIZE, L"Local\\RigNavRouteDbg");
+  if (g_dbgMap) { void* dv = MapViewOfFile(g_dbgMap, FILE_MAP_ALL_ACCESS, 0, 0, DBG_SIZE); if (dv) { memset(dv, 0, sizeof(DbgHeader)); g_dbg = static_cast<DbgHeader*>(dv); g_dbg->magic = DBG_MAGIC; g_dbg->version = 1; } }
+
   if (!findPatterns()) {
     g_hdr->status = STATUS_UNSUPPORTED;
     logf(SCS_LOG_TYPE_warning, "this game version is not supported yet - RigNav will plan its own routes");
@@ -283,6 +339,7 @@ RIGNAV_EXPORT SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const sc
 RIGNAV_EXPORT SCSAPI_VOID scs_telemetry_shutdown(void) {
   if (g_hdr) { g_hdr->status = STATUS_STARTING; UnmapViewOfFile(g_hdr); }
   if (g_map) CloseHandle(g_map);
+  if (g_dbg) UnmapViewOfFile(g_dbg); if (g_dbgMap) CloseHandle(g_dbgMap); g_dbg = nullptr; g_dbgMap = nullptr;
   g_hdr = nullptr; g_items = nullptr; g_map = nullptr; g_log = nullptr;
 }
 

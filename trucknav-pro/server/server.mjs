@@ -155,7 +155,7 @@ function startTelemetry() {
       if (!line) continue;
       try {
         const r = JSON.parse(line);
-        if (!REPLAY) recorder.write(line, !!(r.groute || (r.connected && r.sdk)));
+        if (!REPLAY) recorder.write(line, !!(r.groute || r.gdbg || (r.connected && r.sdk)));
         if (onTeleLine(r, st)) continue;
       } catch { /* partial line */ }
     }
@@ -167,6 +167,7 @@ function startTelemetry() {
 const teleState = { warned: false, revLogged: false };
 function onTeleLine(r, st = teleState) {
         if (r.groute) { onGameRoute(r.groute); return true; }
+        if (r.gdbg) return true; // test plugin's raw route data: only recorded (2.13.8)
         applyRaw(r);
         finance.onRaw(tele.game, r);
         tele.hitch = r.connected ? updateHitch(hitch, r, log) : null;
