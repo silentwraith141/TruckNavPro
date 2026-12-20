@@ -656,7 +656,7 @@ function renderSettings() {
   const range = (key, min, max, step) => `<input type="range" min="${min}" max="${max}" step="${step}" value="${SET[key]}" data-rng="${key}">`;
   const row = (title, sub, ctl) => `<div class="set-row"><div class="tx"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${ctl}</div>`;
   const pcRow = (key, title, sub) => {
-    const pc = S.pc, on = !!(pc && pc[key]), ready = pc && pc.watcher && (key !== 'moza' || pc.mozaFound);
+    const pc = S.pc, on = !!(pc && pc[key]), ready = pc && pc.watcher && (key !== 'moza' || pc.mozaFound) && (key !== 'simhub' || pc.simhubFound);
     return row(title, pc ? sub : 'Loading…', `<button class="toggle${on ? ' on' : ''}${ready ? '' : ' off-dim'}" data-pc="${key}"></button>`);
   };
   const navRow = (view, ic, title, sub) => `<button class="set-row nav-row" data-view="${view}"><div style="display:flex;gap:12px;align-items:center">${icon(ic, 20)}<div class="tx"><b>${title}</b><small>${sub}</small></div></div>${icon('chevron-right', 18)}</button>`;
@@ -793,7 +793,8 @@ function renderSettings() {
       <div class="set-sec"><h3>With the game (on the PC)</h3><div class="set-group">
       ${pcRow('trucknav', 'Start TruckNav Pro', 'Starts when ATS/ETS2 starts, stops after you quit')}
       ${pcRow('moza', 'Start MOZA Pit House', 'Opens Pit House with the game and closes it after')}
-      ${S.pc && !S.pc.watcher ? `<div class="set-row"><div class="tx"><small>To use these, run <b>enable-autostart.bat</b> or <b>enable-moza.bat</b> on the PC once (Windows asks for permission there). After that you can switch them here.</small></div></div>` : ''}</div></div>`;
+      ${pcRow('simhub', 'Start SimHub', 'Opens SimHub with the game and closes it after (if it opened it)')}
+      ${S.pc && !S.pc.watcher ? `<div class="set-row"><div class="tx"><small>To use these, run <b>enable-autostart.bat</b>, <b>enable-moza.bat</b> or <b>enable-simhub.bat</b> on the PC once (Windows asks for permission there). After that you can switch them here.</small></div></div>` : ''}</div></div>`;
   }
   // wiring
   const bk = $('set-back'); if (bk) bk.onclick = () => { setView = 'main'; renderSettings(); };

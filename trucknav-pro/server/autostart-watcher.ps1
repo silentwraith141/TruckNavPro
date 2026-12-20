@@ -2,6 +2,7 @@
 # While ATS or ETS2 is running it can:
 #   - start TruckNav Pro in a minimized window          (enable-autostart.bat / disable-autostart.bat)
 #   - start MOZA Pit House                              (enable-moza.bat / disable-moza.bat)
+#   - start SimHub                                      (enable-simhub.bat / disable-simhub.bat)
 # About a minute after the game closes it stops what it started.
 # Settings: %LOCALAPPDATA%\TruckNavPro\settings.json (also changeable on the iPad: Settings > System).
 # Log:      %LOCALAPPDATA%\TruckNavPro\autostart.log
@@ -16,6 +17,7 @@ $grace = if ($env:TNP_HELPER_GRACE) { [int]$env:TNP_HELPER_GRACE } else { 60 }  
 $tick = if ($env:TNP_HELPER_TICK) { [int]$env:TNP_HELPER_TICK } else { 5 }
 New-Item -ItemType Directory -Path $home2 -Force | Out-Null
 . (Join-Path $root 'server\find-pithouse.ps1')
+. (Join-Path $root 'server\find-simhub.ps1')
 
 # only one copy of this helper at a time
 $created = $false
@@ -29,11 +31,41 @@ function Log($msg) {
   } catch {}
 }
 function Get-Cfg {
-  $c = @{ trucknav = $true; moza = $false; mozaPath = ''; mozaClose = $true }
+  $c = @{ trucknav = $true; moza = $false; mozaPath = ''; mozaClose = $true; simhub = $false; simhubPath = ''; simhubClose = $true }
   try { $j = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $c[$p.Name] = $p.Value } } catch {}
   return $c
 }
 function Test-PortInUse { return [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
+
+# SimHub (2.13.8): started once per game session if it isn't open already; closed after the game only if we started it
+$sh = @{ handled = $false; ours = $false }
+function SimHub-Start($cfg) {
+  $sh.handled = $true
+  $exe = [string]$cfg.simhubPath
+  if (-not (Test-SimHubExe $exe)) {
+    $found = Find-SimHub
+    if ($found) {
+      Log "SimHub: using $found (was: $exe)"; $exe = $found
+      try { $c2 = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json; $c2.simhubPath = $found; $c2 | ConvertTo-Json | Set-Content -LiteralPath $cfgPath -Encoding UTF8 } catch {}
+    }
+  }
+  if (-not (Test-SimHubExe $exe)) { Log 'SimHub: program not found - run enable-simhub.bat again'; return }
+  $name = [IO.Path]::GetFileNameWithoutExtension($exe)
+  if (Get-Process -Name $name -ErrorAction SilentlyContinue) { $sh.ours = $false; Log 'SimHub was already open: leaving it alone'; return }
+  try { [void](Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru -ErrorAction Stop); $sh.ours = $true; Log 'game detected: started SimHub' }
+  catch { Log "SimHub could not start: $($_.Exception.Message)" }
+}
+function SimHub-Stop($cfg) {
+  if ($sh.ours -and $cfg.simhubClose -and $cfg.simhubPath) {
+    $name = [IO.Path]::GetFileNameWithoutExtension([string]$cfg.simhubPath)
+    foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) { [void]$p.CloseMainWindow() }   # ask it to close nicely (it saves its settings)
+    $t = 0; while ($t -lt [math]::Min(20, $grace) -and (Get-Process -Name $name -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds 1; $t++ }
+    $left = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+    if ($left.Count) { $left | Stop-Process -Force -ErrorAction SilentlyContinue }   # it hides in the tray instead of closing
+    if (Get-Process -Name $name -ErrorAction SilentlyContinue) { Log 'game closed: could not close SimHub' } else { Log 'game closed: closed SimHub' }
+  }
+  $sh.handled = $false; $sh.ours = $false
+}
 
 Log "helper started (app folder: $root)"
 $server = $null; $goneSince = $null
@@ -75,8 +107,9 @@ while ($true) {
         }
       }
     }
+    if ($cfg.simhub -and -not $sh.handled) { SimHub-Start $cfg }
   }
-  elseif ($ours -or $mozaHandled) {
+  elseif ($ours -or $mozaHandled -or $sh.handled) {
     if ($goneSince -eq $null) { $goneSince = Get-Date }
     elseif (((Get-Date) - $goneSince).TotalSeconds -gt $grace) {
       if ($ours) { & taskkill.exe /PID $server.Id /T /F | Out-Null; $server = $null; Log 'game closed: stopped TruckNav Pro' }
@@ -89,6 +122,7 @@ while ($true) {
         if ($left.Count) { $left | Stop-Process -Force -ErrorAction SilentlyContinue }  # it may hide in the tray instead of closing
         if (Get-Process -Name $name -ErrorAction SilentlyContinue) { Log 'game closed: could not close MOZA Pit House' } else { Log 'game closed: closed MOZA Pit House' }
       }
+      if ($sh.handled) { SimHub-Stop $cfg }
       $mozaHandled = $false; $mozaOurs = $false; $mozaProc = $null; $goneSince = $null
     }
   }

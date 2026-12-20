@@ -97,11 +97,13 @@ A small background helper can do these for you while ATS or ETS2 is running. The
 |---|---|---|
 | **Start TruckNav Pro** with the game, stop it about a minute after you quit | `enable-autostart.bat` | `disable-autostart.bat` |
 | **Open MOZA Pit House** with the game, close it about a minute after you quit | `enable-moza.bat` | `disable-moza.bat` |
+| **Open SimHub** with the game, close it about a minute after you quit | `enable-simhub.bat` | `disable-simhub.bat` |
 
 - The first time you turn one on, Windows asks for permission (**Yes**). The helper runs as a Windows scheduled task, so it can open
   and close Pit House without asking every time. It starts with Windows, uses almost no resources, and only checks every few seconds whether the game is running.
 - `enable-moza.bat` finds MOZA Pit House by itself. If it can't, it asks you to paste the folder (right-click the Pit House shortcut → **Open file location**, then copy the address bar).
-- If Pit House was **already open** before you started the game, the helper leaves it alone and doesn't close it.
+- If Pit House or SimHub was **already open** before you started the game, the helper leaves it alone and doesn't close it.
+- You can also tick these in TruckNav Pro Setup (**Install / change options**, "When the game starts").
 - After the first time, you can switch both on and off on the iPad too: **Settings → General → With the game (on the PC)**.
 - What the helper did is written to `%LOCALAPPDATA%\TruckNavPro\autostart.log`.
 - If you move the TruckNav Pro folder, run the enable file(s) again.

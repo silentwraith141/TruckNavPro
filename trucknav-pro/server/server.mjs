@@ -688,14 +688,18 @@ function tick() {
       // following the game's route: the game replans by itself (and its new route is now taken up), so we step in only
       // if it hasn't after about 4 s. Heading away while still close needs a little longer than being clearly off.
       const wait = nav.source === 'game' ? 20 : how === 2 ? 5 : 8;
-      if (nav.route.offCount >= wait && Date.now() - nav.lastReroute > 4000) {
+      // 2.13.8: rerouting again and again without getting back on (turning round in a truck stop's lot, where there's no
+      // road to start from) waits longer each time: 4 s, 8 s, 16 s ... up to a minute, instead of every 4 s
+      const gap = Math.min(60000, 4000 * 2 ** (nav.rerouteStreak || 0));
+      if (nav.route.offCount >= wait && Date.now() - nav.lastReroute > gap) {
         if (nav.source === 'game') nav.source = 'job'; // plan to the same end point ourselves
+        nav.rerouteStreak = Date.now() - nav.lastReroute < gap + 15000 ? (nav.rerouteStreak || 0) + 1 : 0;
         nav.lastReroute = Date.now();
         log('off route - rerouting');
         const r = replan(nav.source, 'reroute');
         if (r.error) { nav.error = r.error; if (nav.route) nav.route.offCount = 0; } else nav.rerouted = Date.now();
       }
-    } else if (nav.route) nav.route.offCount = 0;
+    } else if (nav.route) { nav.route.offCount = 0; if (Date.now() - nav.lastReroute > 15000) nav.rerouteStreak = 0; }
   }
   broadcastState();
 }
@@ -727,7 +731,9 @@ function aheadMsg() {
   const r = nav.route, p = nav.progress, out = {};
   if (r && p && p.offset < 60) {
     const tNow = r.totalT - p.remainT;
-    for (const [k, ic] of Object.entries(AHEAD_KINDS)) out[k] = routeServices(r).filter((sv) => sv.f.includes(ic) && sv.along > p.along + 20).slice(0, 6)
+    // 2.13.8: the planners pick the furthest stop you can still reach, so they need more than the next few (with only 6,
+    // the sleep planner kept showing the same truck stop after you'd slept)
+    for (const [k, ic] of Object.entries(AHEAD_KINDS)) out[k] = routeServices(r).filter((sv) => sv.f.includes(ic) && sv.along > p.along + 20).slice(0, k === 'weigh' ? 6 : 40)
       .map((sv) => ({ x: sv.x, y: sv.y, dist: Math.round(sv.along - p.along), t: Math.round(sv.t - tNow), name: sv.name }));
     return out;
   }
@@ -968,20 +974,21 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       return json(res, 200, { ok: media.command(b.cmd) });
     }
-    if (p === '/api/pc') { // background helper settings (start TruckNav Pro / MOZA Pit House with the game)
+    if (p === '/api/pc') { // background helper settings (start TruckNav Pro / MOZA Pit House / SimHub with the game)
       const file = path.join(STORE_HOME, 'settings.json');
-      let cfg = { trucknav: false, moza: false, mozaPath: '', mozaClose: true, watcher: false };
+      let cfg = { trucknav: false, moza: false, mozaPath: '', mozaClose: true, simhub: false, simhubPath: '', simhubClose: true, watcher: false };
       try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) }; } catch {}
       if (req.method === 'POST') {
         const b = await readBody(req);
         if (!cfg.watcher) return json(res, 400, { error: 'Run enable-autostart.bat or enable-moza.bat on the PC once first (Windows needs to give permission there).' });
         if (b.moza === true && !cfg.mozaPath) return json(res, 400, { error: 'Run enable-moza.bat on the PC once so TruckNav Pro can find MOZA Pit House.' });
-        for (const k of ['trucknav', 'moza', 'mozaClose']) if (typeof b[k] === 'boolean') cfg[k] = b[k];
+        if (b.simhub === true && !cfg.simhubPath) return json(res, 400, { error: 'Run enable-simhub.bat on the PC once so TruckNav Pro can find SimHub.' });
+        for (const k of ['trucknav', 'moza', 'mozaClose', 'simhub', 'simhubClose']) if (typeof b[k] === 'boolean') cfg[k] = b[k];
         if (!cfg.trucknav && !cfg.moza) { cfg.moza = false; }
         fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
-        log(`helper settings: TruckNav Pro ${cfg.trucknav ? 'on' : 'off'}, MOZA Pit House ${cfg.moza ? 'on' : 'off'}`);
+        log(`helper settings: TruckNav Pro ${cfg.trucknav ? 'on' : 'off'}, MOZA Pit House ${cfg.moza ? 'on' : 'off'}, SimHub ${cfg.simhub ? 'on' : 'off'}`);
       }
-      return json(res, 200, { trucknav: !!cfg.trucknav, moza: !!cfg.moza, mozaFound: !!cfg.mozaPath, mozaClose: cfg.mozaClose !== false, watcher: !!cfg.watcher, win: process.platform === 'win32' });
+      return json(res, 200, { trucknav: !!cfg.trucknav, moza: !!cfg.moza, mozaFound: !!cfg.mozaPath, mozaClose: cfg.mozaClose !== false, simhub: !!cfg.simhub, simhubFound: !!cfg.simhubPath, watcher: !!cfg.watcher, win: process.platform === 'win32' });
     }
     if (p === '/api/gameroute/use' && req.method === 'POST') { // "Set destination" on the in-game route card: follow the game's route again
       if (!groute.items) return json(res, 400, { error: groute.status === -1 ? 'GPS plugin not installed' : 'The game has no route right now' });

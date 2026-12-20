@@ -11,6 +11,7 @@ const tests = [
   ['yardtest.mjs', 'Yard outline and the turn out of the gate'],
   ['tracktest.mjs', 'Following the truck along the route (curves, loops, leaving the route)'],
   ['reroutetest.mjs', 'Rerouting after a wrong turn, and the game\'s route with a stop added in game'],
+  ['plannertest.mjs', 'Sleep planner after you sleep, in towns and on the highway'],
   ['voicesim.mjs', 'What the voice says on simulated drives (read the output)'],
   ['trtest.mjs', 'New spoken sentences translate'],
 ];

@@ -835,5 +835,11 @@
  "Not switched: permission was not given on the PC",
  "Install SleepAnywhere (your own copy)",
  "By Tommy On-Time Creations: rest anywhere while stopped, with Ctrl + F8 in the game. From this package's personal folder. Switch it on or off later in TruckNav Pro: Settings → Features.",
- "Please close ATS / ETS2 first (SleepAnywhere can only be installed while the game is closed)."
+ "Please close ATS / ETS2 first (SleepAnywhere can only be installed while the game is closed).",
+ "Open SimHub automatically",
+ "Not found automatically: tick this and enter where SimHubWPF.exe is.",
+ "Open SimHub",
+ "Start SimHub",
+ "Opens SimHub with the game and closes it after (if it opened it)",
+ "Run enable-simhub.bat on the PC once so TruckNav Pro can find SimHub."
 ]

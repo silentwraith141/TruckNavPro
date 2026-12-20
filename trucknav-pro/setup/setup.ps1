@@ -63,7 +63,7 @@ function Get-FileHashText($p) { if (Test-Path -LiteralPath $p) { return (Get-Fil
 # ---- MOZA Pit House
 # ---- helper + server
 function Get-HelperCfg {
-  $c = [ordered]@{ trucknav = $false; moza = $false; mozaPath = ''; mozaClose = $true; watcher = $false; openBrowser = $false }
+  $c = [ordered]@{ trucknav = $false; moza = $false; mozaPath = ''; mozaClose = $true; simhub = $false; simhubPath = ''; simhubClose = $true; watcher = $false; openBrowser = $false }
   $j = Read-Json (Join-Path $HomeDir 'settings.json'); if ($j) { foreach ($p in $j.PSObject.Properties) { $c[$p.Name] = $p.Value } }
   return $c
 }
@@ -166,7 +166,7 @@ function Try-Part($what, [scriptblock]$sb, $fallback) {
 $script:LastCheck = $null; $script:CheckRun = $null
 function Start-SlowCheck {
   if ($script:CheckRun) { return }
-  $sync = [hashtable]::Synchronized(@{ done = $false; current = 'starting'; errors = @(); started = (Get-Date); tools = $null; games = $null; pit = $null; winget = $false })
+  $sync = [hashtable]::Synchronized(@{ done = $false; current = 'starting'; errors = @(); started = (Get-Date); tools = $null; games = $null; pit = $null; simhub = $null; winget = $false })
   $ps = [powershell]::Create()
   [void]$ps.AddScript({
     param($vars, $sync, $checks)
@@ -187,14 +187,14 @@ function Pump-Check {
     $p.sync.done = $true
     $script:LastCheck = $p.sync; $script:CheckRun = $null
     # remember the results, so the next time Setup opens it can show them straight away
-    try { Write-Json (Join-Path $HomeDir 'check-cache.json') ([ordered]@{ tools = $p.sync.tools; games = $p.sync.games; pit = $p.sync.pit; winget = [bool]$p.sync.winget; at = (Get-Date).ToString('s') }) } catch {}
+    try { Write-Json (Join-Path $HomeDir 'check-cache.json') ([ordered]@{ tools = $p.sync.tools; games = $p.sync.games; pit = $p.sync.pit; simhub = $p.sync.simhub; winget = [bool]$p.sync.winget; at = (Get-Date).ToString('s') }) } catch {}
   }
 }
 function Load-CheckCache {
   $c = Read-Json (Join-Path $HomeDir 'check-cache.json'); if (-not $c -or -not $c.tools) { return }
   $tools = @($c.tools | ForEach-Object { [ordered]@{ id = [string]$_.id; ok = [bool]$_.ok; detail = [string]$_.detail } })
   $games = $(if ($c.games) { @($c.games | ForEach-Object { $h = [ordered]@{}; foreach ($pp in $_.PSObject.Properties) { $h[$pp.Name] = $pp.Value }; $h }) } else { $null })
-  $script:LastCheck = @{ done = $true; cached = $true; tools = $tools; games = $games; pit = $c.pit; winget = [bool]$c.winget; errors = @(); at = $c.at }
+  $script:LastCheck = @{ done = $true; cached = $true; tools = $tools; games = $games; pit = $c.pit; simhub = $c.simhub; winget = [bool]$c.winget; errors = @(); at = $c.at }
   Note "check: showing the results from $($c.at) while checking again"
 }
 function Games-Now($extra) { $found = $(if ($script:LastCheck) { $script:LastCheck.games } else { $null }); return (Get-AllGames $extra $found) }
@@ -222,7 +222,7 @@ function Get-Status([switch]$Fresh) {
     }
   } catch { Note "status: plugins for $($g.id): $($_.Exception.Message)" } }
   $cfg = Try-Part 'settings' { Get-HelperCfg } ([ordered]@{ trucknav = $false; moza = $false; mozaPath = ''; openBrowser = $false; watcher = $false })
-  $pit = $(if ($c) { $c.pit } else { $null })
+  $pit = $(if ($c) { $c.pit } else { $null }); $shFound = $(if ($c) { $c.simhub } else { $null })
   $tools = $(if ($c) { $c.tools } else { $null })
   if ($c) { $script:StatusErrors += @($c.errors) }
   $pend = $script:CheckRun
@@ -233,7 +233,7 @@ function Get-Status([switch]$Fresh) {
     checking = [ordered]@{ running = [bool]$pend; current = $(if ($pend) { [string]$pend.sync.current } else { '' }); seconds = $(if ($pend) { [math]::Round(((Get-Date) - $pend.sync.started).TotalSeconds) } else { 0 }); ready = [bool]$c }
     maps = @(Try-Part 'maps' { Get-MapInfo } @())
     games = $games; unpacker = [bool](Test-Path (Join-Path $HomeDir 'unpacker/packages/clis/parser/build'))
-    helper = [ordered]@{ trucknav = [bool]$cfg.trucknav; moza = [bool]$cfg.moza; mozaPath = $(if ($cfg.mozaPath) { $cfg.mozaPath } else { $pit }); mozaFound = [bool]($cfg.mozaPath -or $pit); openBrowser = [bool]$cfg.openBrowser; watcher = [bool]$cfg.watcher }
+    helper = [ordered]@{ trucknav = [bool]$cfg.trucknav; moza = [bool]$cfg.moza; mozaPath = $(if ($cfg.mozaPath) { $cfg.mozaPath } else { $pit }); mozaFound = [bool]($cfg.mozaPath -or $pit); simhub = [bool]$cfg.simhub; simhubPath = $(if ($cfg.simhubPath) { $cfg.simhubPath } else { $shFound }); simhubFound = [bool]($cfg.simhubPath -or $shFound); openBrowser = [bool]$cfg.openBrowser; watcher = [bool]$cfg.watcher }
     gameRunning = (Try-Part 'game' { Test-GameRunning } $false); serverRunning = (Try-Part 'server' { Test-ServerRunning } $false)
     defaultDir = $(if ($inst) { $inst } elseif ($IsWin) { 'C:\TruckNavPro' } else { Join-Path $TempDir 'TruckNavPro-test-install' })
     job = $(if ($script:Job) { $script:Job.type } else { $null })
@@ -583,15 +583,17 @@ if (-not `$n) { return 'skip: no game on this PC for the SleepAnywhere files in 
 "@))))
   }
   # background helper (start with the game) and the browser window option
-  $tn = [bool]$o.autostart; $mz = [bool]$o.moza; $mp = [string]$o.mozaPath; $ob = [bool]$o.openBrowser
+  $tn = [bool]$o.autostart; $mz = [bool]$o.moza; $mp = [string]$o.mozaPath; $ob = [bool]$o.openBrowser; $shOn = [bool]$o.simhub; $shp = [string]$o.simhubPath
   [void]$steps.Add((New-Step 'Start-with-the-game settings' 8 ([scriptblock]::Create(@"
 `$cfgPath = Join-Path `$HomeDir 'settings.json'
 `$c = Get-HelperCfg; `$c.openBrowser = `$$ob
 if (`$$mz -and -not '$(Esc $mp)') { throw 'MOZA Pit House was not found: enter its location or untick that option.' }
+if (`$$shOn -and -not '$(Esc $shp)') { throw 'SimHub was not found: enter where SimHubWPF.exe is, or untick that option.' }
 Write-Json `$cfgPath `$c
-if (`$Test) { `$c.trucknav = `$$tn; `$c.moza = `$$mz; `$c.mozaPath = '$(Esc $mp)'; `$c.watcher = (`$$tn -or `$$mz); Write-Json `$cfgPath `$c; return 'Saved (test)' }
-`$a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '$(Esc $dir)\server\autostart-install.ps1', '-TruckNav', '$(if ($tn) { 'on' } else { 'off' })', '-Moza', '$(if ($mz) { 'on' } else { 'off' })')
+if (`$Test) { `$c.trucknav = `$$tn; `$c.moza = `$$mz; `$c.mozaPath = '$(Esc $mp)'; `$c.simhub = `$$shOn; `$c.simhubPath = '$(Esc $shp)'; `$c.watcher = (`$$tn -or `$$mz -or `$$shOn); Write-Json `$cfgPath `$c; return 'Saved (test)' }
+`$a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '$(Esc $dir)\server\autostart-install.ps1', '-TruckNav', '$(if ($tn) { 'on' } else { 'off' })', '-Moza', '$(if ($mz) { 'on' } else { 'off' })', '-SimHub', '$(if ($shOn) { 'on' } else { 'off' })')
 if ('$(Esc $mp)') { `$a += @('-MozaPath', '$(Esc $mp)') }
+if ('$(Esc $shp)') { `$a += @('-SimHubPath', '$(Esc $shp)') }
 Start-Proc 'powershell' `$a '$(Esc $dir)'
 "@))))
   if ($o.shortcuts) {
@@ -707,7 +709,7 @@ function New-UninstallJob($o) {
   $steps += New-Step 'Turn off start-with-the-game' 5 {
     Stop-Helper
     if (-not $Test) { Unregister-ScheduledTask -TaskName 'TruckNav Pro helper' -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item (Join-Path ([Environment]::GetFolderPath('Startup')) 'TruckNav Pro autostart.lnk') -ErrorAction SilentlyContinue }
-    $c = Get-HelperCfg; $c.trucknav = $false; $c.moza = $false; $c.watcher = $false; $c.openBrowser = $false; Write-Json (Join-Path $HomeDir 'settings.json') $c; 'Off'
+    $c = Get-HelperCfg; $c.trucknav = $false; $c.moza = $false; $c.simhub = $false; $c.watcher = $false; $c.openBrowser = $false; Write-Json (Join-Path $HomeDir 'settings.json') $c; 'Off'
   }
   $steps += New-Step 'Stop TruckNav Pro' 3 { if (Test-ServerRunning) { Stop-Server; 'Stopped' } else { 'skip: not running' } }
   if ($o.gps -or $o.telemetry -or $o.sleepAnywhere) {

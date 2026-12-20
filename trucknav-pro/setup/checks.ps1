@@ -172,6 +172,17 @@ function Find-PitHouse {
   return $null
 }
 
+function Find-SimHub {
+  if ($Test) { $f = Join-Path $TempDir 'tnp-test-simhub.exe'; if (Test-Path $f) { return $f }; return $null }
+  $shared = Join-Path $PSScriptRoot '..\server\find-simhub.ps1'
+  if (-not (Get-Command Find-SimHubApp -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $shared)) {
+    $code = (Get-Content -LiteralPath $shared -Raw) -replace 'function Find-SimHub \{', 'function Find-SimHubApp {'
+    . ([scriptblock]::Create($code))
+  }
+  if (Get-Command Find-SimHubApp -ErrorAction SilentlyContinue) { return Find-SimHubApp }
+  return $null
+}
+
 # Everything slow in one go; fills $sync as it goes so the window can show progress.
 function Invoke-SlowChecks($sync) {
   $t0 = Get-Date
@@ -184,6 +195,9 @@ function Invoke-SlowChecks($sync) {
   $sync.current = 'looking for MOZA Pit House'; $a = Get-Date
   try { $sync.pit = Find-PitHouse } catch { $sync.pit = $null; $sync.errors += "MOZA Pit House: $($_.Exception.Message)" }
   Note ("check: MOZA Pit House {0:N1} s" -f ((Get-Date) - $a).TotalSeconds)
+  $sync.current = 'looking for SimHub'; $a = Get-Date
+  try { $sync.simhub = Find-SimHub } catch { $sync.simhub = $null; $sync.errors += "SimHub: $($_.Exception.Message)" }
+  Note ("check: SimHub {0:N1} s" -f ((Get-Date) - $a).TotalSeconds)
   $sync.winget = $(if ($Test) { $true } else { Has-Cmd 'winget' })   # winget is a Windows app alias: just see if it exists
   $sync.current = ''; $sync.at = Get-Date; $sync.done = $true
   Note ("check: all done in {0:N1} s" -f ((Get-Date) - $t0).TotalSeconds)

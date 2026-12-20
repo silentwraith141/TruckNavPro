@@ -19,6 +19,13 @@ Your maps stay as they are (no map refresh needed).
 - **Button box and wheel buttons work.** The part of TruckNav Pro that reads controllers stopped after its first message
   from the app on Windows, so it never saw a button or a controller. Assign them under *Settings → Features →
   Assign buttons*. Only a controller's first 32 buttons can be read; if yours has more, that page says so.
+- **The sleep planner after you sleep.** It now offers the furthest truck stop you can still reach (it only ever looked at
+  the next 6, so after a sleep it kept showing the same one), and it no longer comes and goes in towns, where the game's
+  clock runs at a different speed. If one sleep isn't enough for the whole trip, it still says so.
+- **No more rerouting every few seconds** while you turn round in a truck stop's lot: each new try waits longer.
+- **SimHub with the game.** Like MOZA Pit House: tick *Open SimHub automatically* in TruckNav Pro Setup (Install /
+  change options), or run `enable-simhub.bat`. It opens when ATS or ETS2 starts and closes about a minute after you
+  quit, unless it was already open. Switch it under *Settings → General → With the game* too.
 
 ## New in 2.13.7
 Your maps stay as they are (no map refresh needed).

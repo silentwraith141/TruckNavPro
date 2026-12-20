@@ -8,7 +8,9 @@
   // returns extra warning items: { id, text, red?, act?: { label, target } }
   function plannerWarnings(t, n, ahead) {
     const out = [], tr = t.trip; if (!tr) return out;
-    const scale = (t.distScale || 20), gs = window.gameScale ? gameScale() : 20;
+    // gs: how much faster game time runs than real time on the road (2.13.8: fixed per game; the game's own scale drops
+    // to 3 in towns, which made a long trip look short there and the sleep warning come and go)
+    const scale = (t.distScale || 20), gs = t.game === 'ets2' ? 19 : 20;
     // fuel: will the tank reach the end of the route (with a 10 % + 20 km reserve)?
     if (SET.fuelPlan && n && !n.arrived && tr.fuelRange > 0) {
       const need = n.remainD * scale, range = tr.fuelRange * 1000;

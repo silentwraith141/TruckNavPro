@@ -126,6 +126,7 @@ header .lang select option { color: #111; }
       <label class="opt"><input type="checkbox" id="o-autostart" checked><div><b>Start TruckNav Pro automatically</b><small>Starts when ATS or ETS2 starts and stops about a minute after you quit.</small></div></label>
       <label class="opt"><input type="checkbox" id="o-browser"><div><b>Open TruckNav Pro in a window on this PC</b><small>For a second monitor: opens it in its own window whenever TruckNav Pro starts.</small></div></label>
       <label class="opt" id="o-moza-row"><input type="checkbox" id="o-moza"><div style="flex:1"><b>Open MOZA Pit House automatically</b><small id="o-moza-info"></small><input type="text" id="o-moza-path" placeholder="Path to MOZA Pit House.exe" class="hidden"></div></label>
+      <label class="opt" id="o-simhub-row"><input type="checkbox" id="o-simhub"><div style="flex:1"><b>Open SimHub automatically</b><small id="o-simhub-info"></small><input type="text" id="o-simhub-path" placeholder="Path to SimHubWPF.exe" class="hidden"></div></label>
     </div>
     <div class="card"><h3>Shortcuts</h3>
       <label class="opt"><input type="checkbox" id="o-shortcuts" checked><div><b>Add desktop shortcuts</b><small>"TruckNav Pro", "TruckNav Pro window" and "TruckNav Pro Setup".</small></div></label>
@@ -262,6 +263,7 @@ function renderHome() {
     : row('Status', 'not installed yet', 'bad');
   $('st-helper').innerHTML = row('Start TruckNav Pro', s.helper.trucknav ? T('✓ on') : T('off'), s.helper.trucknav ? 'ok' : '')
     + row('Open MOZA Pit House', s.helper.moza ? T('✓ on') : T('off'), s.helper.moza ? 'ok' : '')
+    + row('Open SimHub', s.helper.simhub ? T('✓ on') : T('off'), s.helper.simhub ? 'ok' : '')
     + row('Window on this PC', s.helper.openBrowser ? T('✓ on') : T('off'), s.helper.openBrowser ? 'ok' : '');
   $('h-nogame').classList.toggle('hidden', !ready || (s.games || []).some((g) => g.dir));
   const inst = !!s.installed, newer = inst && verText(s.installed) !== verText(s.package);
@@ -323,6 +325,11 @@ function openInstall() {
   $('o-moza-path').value = s.helper.mozaPath || '';
   const updMoza = () => $('o-moza-path').classList.toggle('hidden', !($('o-moza').checked && !s.helper.mozaFound));
   $('o-moza').onchange = updMoza; updMoza();
+  $('o-simhub').checked = !!s.helper.simhub;
+  $('o-simhub-info').textContent = s.helper.simhubFound ? `Found: ${s.helper.simhubPath}` : 'Not found automatically: tick this and enter where SimHubWPF.exe is.';
+  $('o-simhub-path').value = s.helper.simhubPath || '';
+  const updSim = () => $('o-simhub-path').classList.toggle('hidden', !($('o-simhub').checked && !s.helper.simhubFound));
+  $('o-simhub').onchange = updSim; updSim();
   const missing = s.tools.filter((t) => !t.ok).map((t) => TOOL[t.id]);
   $('o-tools-note').classList.toggle('hidden', !missing.length);
   $('o-tools-note').innerHTML = missing.length ? `${T('Setup will also install: {list} (free). Windows will ask for permission.', { list: `<b>${missing.map((m) => T(m)).join(', ')}</b>` })} ${missing.includes('Visual Studio C++ tools') ? T('The Visual Studio tools are a large download (2-6 GB, 10-20 minutes).') : ''}${s.winget ? '' : '<br>' + T('winget is not available on this PC, so install those yourself first (see README).')}` : '';
@@ -358,6 +365,7 @@ async function runInstall() {
     plugins: $('o-plugins').checked, autostart: $('o-autostart').checked, openBrowser: $('o-browser').checked,
     moza: $('o-moza').checked, mozaPath: $('o-moza-path').value.trim() || ST.helper.mozaPath || '', shortcuts: $('o-shortcuts').checked,
     sleepAnywhere: !!(ST.package.sleepAnywhere && $('o-sleep').checked),
+    simhub: $('o-simhub').checked, simhubPath: $('o-simhub-path').value.trim() || ST.helper.simhubPath || '',
   };
   if (o.sleepAnywhere && ST.gameRunning) { alert('Please close ATS / ETS2 first (SleepAnywhere can only be installed while the game is closed).'); return; }
   if (o.plugins && ST.gameRunning) { alert('Please close ATS / ETS2 first (the game plugins can only be installed while the game is closed).'); return; }
