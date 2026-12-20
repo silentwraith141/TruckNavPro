@@ -825,5 +825,15 @@
  "Cruise",
  "Cruise control",
  "Position marker",
- "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet."
+ "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet.",
+ "Personal",
+ "Your plugins",
+ "Rest anywhere while stopped: Ctrl + F8 in the game. A change applies the next time you start the game.",
+ "Switching… Windows may ask for permission on the PC",
+ "SleepAnywhere on from the next game start",
+ "SleepAnywhere off from the next game start",
+ "Not switched: permission was not given on the PC",
+ "Install SleepAnywhere (your own copy)",
+ "By Tommy On-Time Creations: rest anywhere while stopped, with Ctrl + F8 in the game. From this package's personal folder. Switch it on or off later in TruckNav Pro: Settings → Features.",
+ "Please close ATS / ETS2 first (SleepAnywhere can only be installed while the game is closed)."
 ]

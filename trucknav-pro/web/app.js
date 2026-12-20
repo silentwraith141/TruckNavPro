@@ -321,7 +321,7 @@ let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
 const PAGE_VER = '2.13.8';
-fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }); }).catch(() => {});
+fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
   S.t = m.t; S.nav = m.nav; S.gps = m.gps; if (S.nav && S.nav.next) S.nav.along = S.nav.next.d - S.nav.next.dist; holdTurn();
@@ -744,6 +744,8 @@ function renderSettings() {
       <div class="set-sec"><h3>Controls</h3><div class="set-group">
       ${row('Button box, wheel & keys', 'Use buttons on your button box, wheel or keyboard for zoom, voice, music and more', tog('hwControls', 's'))}
       ${SET.hwControls ? navRow('controls', 'gamepad-2', 'Assign buttons', 'Press a button to give it a job') : ''}</div></div>
+      ${S.sleepAny && S.sleepAny.installed ? `<div class="set-sec"><h3>Your plugins</h3><div class="set-group">
+      ${row('SleepAnywhere', 'Rest anywhere while stopped: Ctrl + F8 in the game. A change applies the next time you start the game.', `<button class="toggle${S.sleepAny.on ? ' on' : ''}" id="sa-tog"></button>`)}</div></div>` : ''}
       <div class="set-sec"><h3>iPad & screen</h3><div class="set-group">
       ${row('Keep screen awake', 'Stops the iPad from dimming and locking while TruckNav Pro is open', tog('keepAwake', 's'))}
       <div class="set-row"><div class="tx"><small>For full screen on an iPad: in Safari tap Share → Add to Home Screen, then open TruckNav Pro from its icon.</small></div></div></div></div>
@@ -795,6 +797,13 @@ function renderSettings() {
   }
   // wiring
   const bk = $('set-back'); if (bk) bk.onclick = () => { setView = 'main'; renderSettings(); };
+  // SleepAnywhere (your own copy, 2.13.8): on/off for the next game start; Windows may ask for permission on the PC
+  if (setView === 'features' && !S.sleepAnyAt) { S.sleepAnyAt = 1; fetch('/api/sleepanywhere').then((r) => r.json()).then((j) => { const was = JSON.stringify(S.sleepAny); S.sleepAny = j; if (setView === 'features' && JSON.stringify(j) !== was) renderSettings(); }).catch(() => {}).finally(() => setTimeout(() => (S.sleepAnyAt = 0), 5000)); }
+  const sat = $('sa-tog'); if (sat) sat.onclick = async () => {
+    sat.disabled = true; const on = !(S.sleepAny && S.sleepAny.on); toast(t('Switching… Windows may ask for permission on the PC'));
+    try { const r = await fetch('/api/sleepanywhere', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }); S.sleepAny = await r.json(); toast(S.sleepAny.ok ? t(on ? 'SleepAnywhere on from the next game start' : 'SleepAnywhere off from the next game start') : t('Not switched: permission was not given on the PC')); } catch {}
+    renderSettings();
+  };
   const un = $('upd-now'); if (un) un.onclick = async () => { un.disabled = true; await Extras.checkUpdate(true); renderSettings(); };
   const db = $('diag-btn'); if (db) db.onclick = () => Extras.diagnostics();
   const rt = $('rec-tog'); if (rt) rt.onclick = async () => { const on = !(S.recorder ? S.recorder.on : true); try { S.recorder = await (await fetch('/api/recorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) })).json(); } catch {} renderSettings(); };

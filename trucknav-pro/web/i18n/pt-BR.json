@@ -826,5 +826,15 @@
  "Cruise": "Piloto aut.",
  "Cruise control": "Piloto automático",
  "Position marker": "Marcador de posição",
- "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet.": "Só é possível ler os primeiros 32 botões de um controle. Os botões acima disso em {names} ainda não funcionam."
+ "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet.": "Só é possível ler os primeiros 32 botões de um controle. Os botões acima disso em {names} ainda não funcionam.",
+ "Personal": "Pessoal",
+ "Your plugins": "Seus plugins",
+ "Rest anywhere while stopped: Ctrl + F8 in the game. A change applies the next time you start the game.": "Descanse em qualquer lugar parado: Ctrl + F8 no jogo. A mudança vale a partir da próxima vez que você abrir o jogo.",
+ "Switching… Windows may ask for permission on the PC": "Alterando… o Windows pode pedir permissão no PC",
+ "SleepAnywhere on from the next game start": "SleepAnywhere ligado a partir da próxima abertura do jogo",
+ "SleepAnywhere off from the next game start": "SleepAnywhere desligado a partir da próxima abertura do jogo",
+ "Not switched: permission was not given on the PC": "Não alterado: a permissão não foi dada no PC",
+ "Install SleepAnywhere (your own copy)": "Instalar SleepAnywhere (sua própria cópia)",
+ "By Tommy On-Time Creations: rest anywhere while stopped, with Ctrl + F8 in the game. From this package's personal folder. Switch it on or off later in TruckNav Pro: Settings → Features.": "Da Tommy On-Time Creations: descanse em qualquer lugar parado, com Ctrl + F8 no jogo. Da pasta pessoal deste pacote. Ligue ou desligue depois no TruckNav Pro: Ajustes → Recursos.",
+ "Please close ATS / ETS2 first (SleepAnywhere can only be installed while the game is closed).": "Feche primeiro o ATS / ETS2 (o SleepAnywhere só pode ser instalado com o jogo fechado)."
 }

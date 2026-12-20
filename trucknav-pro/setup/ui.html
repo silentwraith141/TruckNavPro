@@ -120,6 +120,7 @@ header .lang select option { color: #111; }
     <div class="card"><h3>Maps (built from your game files)</h3><div id="o-maps"></div></div>
     <div class="card"><h3>Game</h3>
       <label class="opt"><input type="checkbox" id="o-plugins" checked><div><b>Install the game plugins</b><small>Truck position, speed and job (scs-telemetry.dll), and the route you set on the in-game map (rignav_gps.dll). The game must be closed for this.</small></div></label>
+      <label class="opt hidden" id="o-sleep-row"><input type="checkbox" id="o-sleep" checked><div><b>Install SleepAnywhere (your own copy)</b><small>By Tommy On-Time Creations: rest anywhere while stopped, with Ctrl + F8 in the game. From this package's personal folder. Switch it on or off later in TruckNav Pro: Settings → Features.</small></div></label>
     </div>
     <div class="card"><h3>When the game starts</h3>
       <label class="opt"><input type="checkbox" id="o-autostart" checked><div><b>Start TruckNav Pro automatically</b><small>Starts when ATS or ETS2 starts and stops about a minute after you quit.</small></div></label>
@@ -155,6 +156,7 @@ header .lang select option { color: #111; }
       <label class="opt"><input type="checkbox" checked disabled><div><b>Start-with-the-game helper</b><small>Always turned off.</small></div></label>
       <label class="opt"><input type="checkbox" id="x-gps" checked><div><b>The in-game route plugin (rignav_gps.dll)</b><small>The game must be closed.</small></div></label>
       <label class="opt"><input type="checkbox" id="x-telemetry"><div><b>The telemetry plugin (scs-telemetry.dll)</b><small>Leave this if other apps (SimHub, dashboards) use it.</small></div></label>
+      <label class="opt hidden" id="x-sleep-row"><input type="checkbox" id="x-sleep"><div><b>SleepAnywhere</b><small>The game must be closed.</small></div></label>
       <label class="opt"><input type="checkbox" id="x-maps"><div><b>My built maps and the map unpacker</b><small>You'd need to build them again (about 30-60 minutes) if you reinstall.</small></div></label>
       <label class="opt"><input type="checkbox" id="x-shortcuts" checked><div><b>Desktop shortcuts</b></div></label>
     </div>
@@ -240,9 +242,11 @@ function checkingRow() {
   return `<div class="row"><span class="k" style="color:var(--muted)"><span class="mini-spin"></span>Checking: ${esc(c.current || 'starting')}… ${c.seconds || 0} s</span></div>`;
 }
 const inst0 = (s) => !!(s && s.installed);
+// "2.13.8 · Personal" for your own copy (personal/edition.json, never published)
+const verText = (v) => (v ? `${v.version || '?'}${v.edition ? ' · ' + T('Personal') : ''}` : '?');
 function renderHome() {
   const s = ST, ready = !!(s.checking && s.checking.ready);
-  $('ver').innerHTML = `${T('This package: {v}', { v: `<b>${esc(s.package.version || '?')}</b>` })}<br>${s.installed ? T('Installed: {v}', { v: `<b>${esc(s.installed.version)}</b>` }) : T('Installed: no')}`;
+  $('ver').innerHTML = `${T('This package: {v}', { v: `<b>${esc(verText(s.package))}</b>` })}<br>${s.installed ? T('Installed: {v}', { v: `<b>${esc(verText(s.installed))}</b>` }) : T('Installed: no')}`;
   if (!ready) { $('st-tools').innerHTML = checkingRow(); $('st-games').innerHTML = checkingRow(); }
   else $('st-tools').innerHTML = (s.tools || []).map((t) => row(T(TOOL[t.id]), t.ok ? T('✓ installed') : esc(T(t.detail || '')), t.ok ? 'ok' : 'bad')).join('');
   if (ready) $('st-games').innerHTML = (s.games || []).map((g) => row(esc(g.name), !g.dir ? T('not found') : [g.map ? T('✓ map built') : T('no map yet'), g.telemetry && g.gps ? (g.gpsCurrent ? T('✓ plugins') : T('plugin update ready')) : T('plugins missing')].join(' · '), g.dir && g.map && g.telemetry && g.gps ? 'ok' : g.dir ? 'bad' : '')).join('')
@@ -260,7 +264,7 @@ function renderHome() {
     + row('Open MOZA Pit House', s.helper.moza ? T('✓ on') : T('off'), s.helper.moza ? 'ok' : '')
     + row('Window on this PC', s.helper.openBrowser ? T('✓ on') : T('off'), s.helper.openBrowser ? 'ok' : '');
   $('h-nogame').classList.toggle('hidden', !ready || (s.games || []).some((g) => g.dir));
-  const inst = !!s.installed, newer = inst && s.installed.version !== s.package.version;
+  const inst = !!s.installed, newer = inst && verText(s.installed) !== verText(s.package);
   $('go-install').classList.toggle('rec', !inst);
   $('go-install').querySelector('b').textContent = inst ? 'Install / change options' : 'Install';
   $('go-install').disabled = !ready;
@@ -311,6 +315,7 @@ function openInstall() {
     inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => checkGameDir(inp.dataset.gamedir, inp.value), 400); });
   });
   updatePluginOpt();
+  $('o-sleep-row').classList.toggle('hidden', !(ST.package && ST.package.sleepAnywhere));
   $('o-autostart').checked = s.installed ? s.helper.trucknav : true;
   $('o-browser').checked = s.helper.openBrowser;
   $('o-moza').checked = s.helper.moza;
@@ -352,7 +357,9 @@ async function runInstall() {
     dir: $('o-dir').value.trim(), maps: [...document.querySelectorAll('[data-map]:checked')].map((c) => c.dataset.map), gameDirs: GAMEDIRS,
     plugins: $('o-plugins').checked, autostart: $('o-autostart').checked, openBrowser: $('o-browser').checked,
     moza: $('o-moza').checked, mozaPath: $('o-moza-path').value.trim() || ST.helper.mozaPath || '', shortcuts: $('o-shortcuts').checked,
+    sleepAnywhere: !!(ST.package.sleepAnywhere && $('o-sleep').checked),
   };
+  if (o.sleepAnywhere && ST.gameRunning) { alert('Please close ATS / ETS2 first (SleepAnywhere can only be installed while the game is closed).'); return; }
   if (o.plugins && ST.gameRunning) { alert('Please close ATS / ETS2 first (the game plugins can only be installed while the game is closed).'); return; }
   const anyGame = ST.games.some((g) => g.dir) || Object.keys(GAMEDIRS).length > 0;
   if (!anyGame) { if (!confirm("No ATS or ETS2 was found, so Setup can't build a map or install the game plugins.\n\nInstall TruckNav Pro anyway? (You can add the game later by running Setup again.)")) return; }
@@ -363,19 +370,23 @@ async function runInstall() {
 // ------------------------------------------------------------ update / uninstall
 function openUpdate() {
   const s = ST;
-  $('u-sub').textContent = T('Installed: {v} in {dir}', { v: s.installed.version, dir: s.installed.dir });
+  $('u-sub').textContent = T('Installed: {v} in {dir}', { v: verText(s.installed), dir: s.installed.dir });
   $('u-src-here').innerHTML = s.installed.samePackage
     ? `<div class="row"><span class="k">Setup was started from the installed folder, so paste the new zip below.</span></div>`
-    : row('Files Setup was started from', T('version {v}', { v: esc(s.package.version) }), 'ok');
+    : row('Files Setup was started from', T('version {v}', { v: esc(verText(s.package)) }), 'ok');
   $('u-src').value = '';
   show('update');
 }
 async function runUpdate() { await start('/api/update', { source: $('u-src').value.trim(), rebuildMaps: $('u-maps').checked }); }
-function openUninstall() { $('x-program-dir').textContent = ST.installed ? ST.installed.dir : ''; show('uninstall'); }
+function openUninstall() {
+  $('x-program-dir').textContent = ST.installed ? ST.installed.dir : '';
+  const sa = (ST.games || []).some((g) => g.sleep && g.sleep !== 'none'); $('x-sleep-row').classList.toggle('hidden', !sa); if (!sa) $('x-sleep').checked = false;
+  show('uninstall');
+}
 async function runUninstall() {
   if (!confirm('Uninstall TruckNav Pro?')) return;
-  if (($('x-gps').checked || $('x-telemetry').checked) && ST.gameRunning) { alert('Please close ATS / ETS2 first, so the game plugins can be removed.'); return; }
-  await start('/api/uninstall', { program: $('x-program').checked, gps: $('x-gps').checked, telemetry: $('x-telemetry').checked, maps: $('x-maps').checked, shortcuts: $('x-shortcuts').checked });
+  if (($('x-gps').checked || $('x-telemetry').checked || $('x-sleep').checked) && ST.gameRunning) { alert('Please close ATS / ETS2 first, so the game plugins can be removed.'); return; }
+  await start('/api/uninstall', { program: $('x-program').checked, gps: $('x-gps').checked, telemetry: $('x-telemetry').checked, sleepAnywhere: $('x-sleep').checked, maps: $('x-maps').checked, shortcuts: $('x-shortcuts').checked });
 }
 
 // ------------------------------------------------------------ progress

@@ -47,6 +47,16 @@ function Test-GameRunning {
   if ($Test) { return (Test-Path (Join-Path $TempDir 'tnp-test-game-running')) }
   return [bool](Get-Process -Name 'amtrucks', 'eurotrucks2' -ErrorAction SilentlyContinue)
 }
+# Your own copy (2.13.8): personal\edition.json labels it "Personal" and personal\SleepAnywhere holds the SleepAnywhere
+# plugin you bought (Tommy On-Time Creations). The personal folder is never published (.gitignore), so the public
+# package has neither and Setup doesn't offer SleepAnywhere there. Off = renamed to .dll.off, so the game skips it.
+function Get-Edition($dir) { $v = Read-Json (Join-Path $dir 'personal/edition.json'); if ($v -and $v.edition) { return [string]$v.edition }; return '' }
+function Get-SaName($id) { if ($id -eq 'ets2') { return 'SleepAnywhere_ETS2.dll' }; return 'SleepAnywhere_ATS.dll' }
+function Get-SaSource($pkg, $id) { $f = Join-Path $pkg ('personal/SleepAnywhere/' + (Get-SaName $id)); if (Test-Path -LiteralPath $f) { return $f }; return $null }
+function Get-SaState($gameDir, $id) {
+  $pd = Get-PluginDir $gameDir; $n = Get-SaName $id
+  if (Test-Path -LiteralPath (Join-Path $pd $n)) { return 'on' }; if (Test-Path -LiteralPath (Join-Path $pd "$n.off")) { return 'off' }; return 'none'
+}
 function Get-PluginDir($gameDir) { if ($Test) { return (Join-Path $gameDir 'bin/win_x64/plugins') }; return (Join-Path $gameDir 'bin\win_x64\plugins') }
 function Get-FileHashText($p) { if (Test-Path -LiteralPath $p) { return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash }; return $null }
 
@@ -208,6 +218,7 @@ function Get-Status([switch]$Fresh) {
       $gpsInstalled = Join-Path $pd 'rignav_gps.dll'
       $g.gps = [bool](Test-Path $gpsInstalled)
       $g.gpsCurrent = $g.gps -and ((Get-FileHashText $gpsInstalled) -eq $gpsHash)
+      $g.sleep = Get-SaState $g.dir $g.id
     }
   } catch { Note "status: plugins for $($g.id): $($_.Exception.Message)" } }
   $cfg = Try-Part 'settings' { Get-HelperCfg } ([ordered]@{ trucknav = $false; moza = $false; mozaPath = ''; openBrowser = $false; watcher = $false })
@@ -216,8 +227,8 @@ function Get-Status([switch]$Fresh) {
   if ($c) { $script:StatusErrors += @($c.errors) }
   $pend = $script:CheckRun
   return [ordered]@{
-    package = [ordered]@{ version = (Get-Version $PkgDir); dir = $PkgDir }
-    installed = $(if ($inst) { [ordered]@{ version = (Get-Version $inst); dir = $inst; samePackage = ($inst -eq $PkgDir) } } else { $null })
+    package = [ordered]@{ version = (Get-Version $PkgDir); edition = (Get-Edition $PkgDir); dir = $PkgDir; sleepAnywhere = [bool]((Get-SaSource $PkgDir 'ats') -or (Get-SaSource $PkgDir 'ets2')) }
+    installed = $(if ($inst) { [ordered]@{ version = (Get-Version $inst); edition = (Get-Edition $inst); dir = $inst; samePackage = ($inst -eq $PkgDir) } } else { $null })
     tools = $tools; winget = $(if ($c) { [bool]$c.winget } else { $true }); errors = $script:StatusErrors
     checking = [ordered]@{ running = [bool]$pend; current = $(if ($pend) { [string]$pend.sync.current } else { '' }); seconds = $(if ($pend) { [math]::Round(((Get-Date) - $pend.sync.started).TotalSeconds) } else { 0 }); ready = [bool]$c }
     maps = @(Try-Part 'maps' { Get-MapInfo } @())
@@ -558,6 +569,19 @@ Start-Proc 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '
 "@))
     [void]$steps.Add($s)
   }
+  if ($o.sleepAnywhere -and $haveGame) {
+    [void]$steps.Add((New-Step 'Install SleepAnywhere' 3 ([scriptblock]::Create(@"
+if (Test-GameRunning) { throw 'Close ATS / ETS2 first, then click Retry.' }
+`$n = 0
+foreach (`$g in `$script:InstallGames) { if (-not `$g.dir) { continue }
+  `$src = Get-SaSource '$(Esc $PkgDir)' `$g.id; if (-not `$src) { continue }
+  `$pd = Get-PluginDir `$g.dir; New-Item -ItemType Directory -Path `$pd -Force | Out-Null; `$name = Get-SaName `$g.id
+  Remove-Item -LiteralPath (Join-Path `$pd "`$name.off") -Force -ErrorAction SilentlyContinue
+  Copy-Item -LiteralPath `$src -Destination (Join-Path `$pd `$name) -Force; `$n++ }
+if (-not `$n) { return 'skip: no game on this PC for the SleepAnywhere files in this package' }
+"Installed in `$n game(s), switched on (Ctrl+F8 in the game while stopped)"
+"@))))
+  }
   # background helper (start with the game) and the browser window option
   $tn = [bool]$o.autostart; $mz = [bool]$o.moza; $mp = [string]$o.mozaPath; $ob = [bool]$o.openBrowser
   [void]$steps.Add((New-Step 'Start-with-the-game settings' 8 ([scriptblock]::Create(@"
@@ -633,6 +657,20 @@ function New-UpdateJob($o) {
       foreach ($g in $stale) { Copy-Item (Join-Path $script:U.src 'plugin/rignav_gps.dll') (Join-Path (Get-PluginDir $g.dir) 'rignav_gps.dll') -Force }
       "Updated in $($stale.Count) game(s)"
     }),
+    (New-Step 'Update SleepAnywhere' 2 {
+      # only where it's installed (on or off); keeps it switched the way it was
+      $n = 0; $busy = $false
+      foreach ($g in (Games-Now $null)) { if (-not $g.dir) { continue }
+        $src = Get-SaSource $script:U.src $g.id; if (-not $src) { continue }
+        $st = Get-SaState $g.dir $g.id; if ($st -eq 'none') { continue }
+        $dst = Join-Path (Get-PluginDir $g.dir) ((Get-SaName $g.id) + $(if ($st -eq 'off') { '.off' } else { '' }))
+        if ((Get-FileHashText $dst) -eq (Get-FileHashText $src)) { continue }
+        if (Test-GameRunning) { $busy = $true; continue }
+        Copy-Item -LiteralPath $src -Destination $dst -Force; $n++ }
+      if ($busy) { return 'skip: SleepAnywhere has a new copy; the game is running, so run Update again later with the game closed' }
+      if (-not $n) { return 'skip: nothing to update' }
+      "Updated in $n game(s)"
+    }),
     (New-Step 'Start the background helper again' 2 { if (-not $script:U.helper.watcher) { return 'skip: not used' }; if (Start-Helper) { 'ok' } else { 'skip: not set up' } }),
     (New-Step 'Start TruckNav Pro again' 12 {
       # an old version still running (it was missed, or came back): end it, so the new version starts
@@ -672,14 +710,15 @@ function New-UninstallJob($o) {
     $c = Get-HelperCfg; $c.trucknav = $false; $c.moza = $false; $c.watcher = $false; $c.openBrowser = $false; Write-Json (Join-Path $HomeDir 'settings.json') $c; 'Off'
   }
   $steps += New-Step 'Stop TruckNav Pro' 3 { if (Test-ServerRunning) { Stop-Server; 'Stopped' } else { 'skip: not running' } }
-  if ($o.gps -or $o.telemetry) {
-    $rmTel = [bool]$o.telemetry; $rmGps = [bool]$o.gps
+  if ($o.gps -or $o.telemetry -or $o.sleepAnywhere) {
+    $rmTel = [bool]$o.telemetry; $rmGps = [bool]$o.gps; $rmSa = [bool]$o.sleepAnywhere
     $steps += New-Step 'Remove the game plugins' 3 ([scriptblock]::Create(@"
 if (Test-GameRunning) { throw 'Close ATS / ETS2 first, then click Retry.' }
 `$n = 0
 foreach (`$g in (Games-Now `$null)) { if (-not `$g.dir) { continue }; `$pd = Get-PluginDir `$g.dir
   if (`$$rmGps) { `$f = Join-Path `$pd 'rignav_gps.dll'; if (Test-Path `$f) { Remove-Item `$f -Force; `$n++ } }
-  if (`$$rmTel) { `$f = Join-Path `$pd 'scs-telemetry.dll'; if (Test-Path `$f) { Remove-Item `$f -Force; `$n++ } } }
+  if (`$$rmTel) { `$f = Join-Path `$pd 'scs-telemetry.dll'; if (Test-Path `$f) { Remove-Item `$f -Force; `$n++ } }
+  if (`$$rmSa) { foreach (`$x in @((Get-SaName `$g.id), ((Get-SaName `$g.id) + '.off'))) { `$f = Join-Path `$pd `$x; if (Test-Path `$f) { Remove-Item `$f -Force; `$n++ } } } }
 "Removed `$n file(s)"
 "@))
   }

@@ -20,6 +20,7 @@ import { createPark, updatePark, dismissPark, pickParkSpot, calibFrom, prefTypeF
 import { createMedia } from './media.mjs';
 import { createFinance } from './finance.mjs';
 import { createControls } from './controls.mjs';
+import { createSleepAnywhere } from './sleepanywhere.mjs';
 import { createRecorder, createLogStore, replay as replayDrive } from './recorder.mjs';
 import { createLearner, bucketOf, BUCKETS } from './learn.mjs';
 import { migrate as migrateStorage, DATA as STORE_DATA, HOME as STORE_HOME } from '../tools/storage.mjs';
@@ -31,6 +32,8 @@ const opt = (name, def) => { const i = argv.indexOf(`--${name}`); return i < 0 ?
 const PORT = Number(opt('port', 8091));
 const VERSION_INFO = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, '..', 'version.json'), 'utf8')); } catch { return {}; } })();
 const APP_VERSION = VERSION_INFO.version || '?';
+// your own copy (2.13.8): personal/edition.json marks it, never published (see .gitignore)
+const EDITION = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, '..', 'personal', 'edition.json'), 'utf8')).edition || ''; } catch { return ''; } })();
 const UPDATE_REPO = VERSION_INFO.repo || 'silentwraith141/trucknav-pro'; // where new versions are published (GitHub Releases)
 
 // ---- "Update available": asks GitHub for the newest release, at most every 6 hours, only while the app asks for it
@@ -852,13 +855,15 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
   try {
-    if (p === '/api/ping') return json(res, 200, { app: 'TruckNav Pro', version: APP_VERSION, pid: process.pid });
+    if (p === '/api/ping') return json(res, 200, { app: 'TruckNav Pro', version: APP_VERSION, edition: EDITION, pid: process.pid });
     if (p === '/api/update') return json(res, 200, await checkUpdate(url.searchParams.get('force') === '1'));
     if (p === '/api/config') { // the language picked in TruckNav Pro Setup (the app's default until you choose one in Settings)
       let lang = ''; try { lang = JSON.parse(fs.readFileSync(path.join(STORE_HOME, 'settings.json'), 'utf8')).lang || ''; } catch {}
       return json(res, 200, { lang });
     }
     if (p === '/api/yards' && req.method === 'POST') { const b = await readBody(req); const on = b.on !== false; if (on !== yardsOn) { yardsOn = on; log(`routes through company yards: ${on ? 'on' : 'off'}`); if (nav.route && (nav.source === 'job' || nav.source === 'manual')) replan(nav.source, 'yard setting'); else if (nav.source === 'game') { groute.builtSeq = -1; applyGameRoute(); } } return json(res, 200, { on: yardsOn }); }
+    if (p === '/api/sleepanywhere' && req.method === 'GET') return json(res, 200, await sleepAny.state());
+    if (p === '/api/sleepanywhere' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, await sleepAny.set(!!b.on)); }
     if (p === '/api/controls' && req.method === 'GET') return json(res, 200, controls.state());
     if (p === '/api/controls' && req.method === 'POST') { const b = await readBody(req); controls.setEnabled(!!b.on); return json(res, 200, controls.state()); }
     if (p === '/api/controls/learn' && req.method === 'POST') { const b = await readBody(req); const r = await controls.learn(b.action); return json(res, r.error ? 400 : 200, { ...r, state: controls.state() }); }
@@ -1104,6 +1109,7 @@ const controls = createControls({ home: STORE_HOME, here: HERE, sim: SIM, log,
   onAction: (action) => { for (const c of clients) send(c, 'ctl', { action }); },
   onMusic: (cmd) => media.command(cmd) });
 const finance = createFinance({ home: STORE_HOME, log, sim: SIM });
+const sleepAny = createSleepAnywhere({ home: STORE_HOME, here: HERE, log });
 media.changed = () => broadcastState();
 
 // If the port is taken: another TruckNav Pro (same version -> say so and stop; older -> ask it to close, or end it, then
