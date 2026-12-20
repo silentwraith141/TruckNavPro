@@ -26,9 +26,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 1;
+export const SURFACE_VERSION = 3; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8)
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
 const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.0, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
@@ -72,6 +73,19 @@ export function smoothLine(pts) {
   return Array.from(Float32Array.from(out)); // as the app: kept to float32
 }
 
+// A junction piece can double back on itself (2.13.9): the map gives one line through a merge's nodes that runs along the
+// road and then back out to the ramp. Split where it turns round (more than 120°), so each part is drawn on its own
+// instead of a bulge where it turns.Same as web/app.js splitBacktracks.
+export function splitBacktracks(p) {
+  const n = p.length / 2; if (n < 3) return [p];
+  const out = []; let start = 0;
+  for (let i = 1; i < n - 1; i++) {
+    const ax = p[2 * i] - p[2 * i - 2], ay = p[2 * i + 1] - p[2 * i - 1], bx = p[2 * i + 2] - p[2 * i], by = p[2 * i + 3] - p[2 * i + 1], la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la > 0.01 && lb > 0.01 && (ax * bx + ay * by) / (la * lb) < -0.5) { out.push(p.slice(2 * start, 2 * i + 2)); start = i; }
+  }
+  out.push(p.slice(2 * start));
+  return out.filter((q) => q.length >= 4);
+}
 const dec = (enc, ox, oy) => { const o = new Array(enc.length); let x = 0, y = 0; for (let i = 0; i < enc.length; i += 2) { x += enc[i]; y += enc[i + 1]; o[i] = ox + x / 2; o[i + 1] = oy + y / 2; } return o; };
 const lenOf = (p) => { let L = 0; for (let i = 2; i < p.length; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return L; };
 
@@ -115,7 +129,7 @@ function gather(getTile, tx, ty, size, box, offs = null) {
       if (left === undefined) continue;
       const p0 = dec(enc, ox, oy), key = 'r' + p0.join(','); if (seen.has(key)) continue; seen.add(key);
       if (!hits(p0)) continue;
-      raw.push({ key, off: offs && offs.has(key) ? offs.get(key) : off0 || 0, pts: smoothLine(p0), cls, left, right, flags, unknown: left < 0 || right < 0, sl: shL != null && shL >= 0 ? shL : (cls === 0 ? 1.5 : 0.6), sr: shR != null && shR >= 0 ? shR : (cls === 0 ? 1.5 : 0.6) });
+      for (const part of splitBacktracks(p0)) raw.push({ key, off: offs && offs.has(key) ? offs.get(key) : off0 || 0, pts: smoothLine(part), cls, left, right, flags, unknown: left < 0 || right < 0, sl: shL != null && shL >= 0 ? shL : (cls === 0 ? 1.5 : 0.6), sr: shR != null && shR >= 0 ? shR : (cls === 0 ? 1.5 : 0.6) });
     }
     for (const [, marks, enc] of d.c || []) { // marks 0: a lane through a crossroads (stop signs, lights)
       const p0 = dec(enc, ox, oy), key = 'c' + p0.join(','); if (seen.has(key)) continue; seen.add(key);
@@ -181,6 +195,30 @@ function hull(P) {
 }
 const toPath = (ring) => ring.map(([x, y]) => ({ X: Math.round(x * SC), Y: Math.round(y * SC) }));
 
+
+// rule 9: each ring resampled every metre and averaged over SMOOTH_SIGMA (Gaussian), then cleaned up
+const SMOOTH_SIGMA = 2.5;
+function smoothOutline(paths) {
+  const out = [], step = 1, R = Math.ceil(3 * SMOOTH_SIGMA / step), wts = []; let wsum = 0;
+  for (let k = -R; k <= R; k++) { const w = Math.exp(-0.5 * (k * step / SMOOTH_SIGMA) ** 2); wts.push(w); wsum += w; }
+  for (const ring of paths) {
+    const n0 = ring.length; if (n0 < 3) continue;
+    // resample, closed
+    const P = ring.map((q) => [q.X / SC, q.Y / SC]); let per = 0; for (let i = 0; i < n0; i++) { const a = P[i], b = P[(i + 1) % n0]; per += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+    if (per < 8 * SMOOTH_SIGMA) { out.push(ring); continue; } // small: as it is
+    const m = Math.max(8, Math.round(per / step)), Q = []; let i = 0, acc = 0, segL = Math.hypot(P[1 % n0][0] - P[0][0], P[1 % n0][1] - P[0][1]);
+    for (let k = 0; k < m; k++) {
+      const s = (per * k) / m; while (acc + segL < s && i < n0 - 1) { acc += segL; i++; segL = Math.hypot(P[(i + 1) % n0][0] - P[i][0], P[(i + 1) % n0][1] - P[i][1]); }
+      const t = segL ? (s - acc) / segL : 0, a = P[i], b = P[(i + 1) % n0]; Q.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+    const S = Q.map((_, k) => { let x = 0, y = 0; for (let j = -R; j <= R; j++) { const q = Q[(k + j + m) % m], w = wts[j + R]; x += q[0] * w; y += q[1] * w; } return { X: Math.round((x / wsum) * SC), Y: Math.round((y / wsum) * SC) }; });
+    out.push(ClipperLib.Clipper.CleanPolygon(S, 0.02 * SC));
+  }
+  // smoothing can make a ring cross itself where a narrow neck closes: sorted out by a union of the whole set
+  const c = new ClipperLib.Clipper(); c.AddPaths(out, ClipperLib.PolyType.ptSubject, true); const o = new ClipperLib.Paths(); c.Execute(ClipperLib.ClipType.ctUnion, o, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return o;
+}
+
 // ---- the surface of one tile
 export function tileSurface(getTile, tx, ty, size, offs = null) {
   const ox = tx * size, oy = ty * size, box = [ox - MARGIN, oy - MARGIN, ox + size + MARGIN, oy + size + MARGIN];
@@ -219,6 +257,13 @@ export function tileSurface(getTile, tx, ty, size, offs = null) {
       const dx = N.x - W.x, dy = N.y - W.y, along = -(dx * W.ux + dy * W.uy), lat = Math.abs(dx * -W.uy + dy * W.ux);
       if (along > GAP_M && lat < 2) conts.push(N);
     }
+    // a junction's lane that stops and starts again further on, in line (lanes of two junction pieces with a short gap
+    // between them, 2.13.9): joined across, at the lane's width
+    if (!pieces[W.i].road && !pieces[W.i].cross) for (const N of near(W.x, W.y, ROAD_GAP_M)) {
+      if (N.i === W.i || pieces[N.i].road || pieces[N.i].cross || conts.includes(N) || !narrower(N) || N.ux * W.ux + N.uy * W.uy > -0.97) continue;
+      const dx = N.x - W.x, dy = N.y - W.y, along = -(dx * W.ux + dy * W.uy), lat = Math.abs(dx * -W.uy + dy * W.ux);
+      if (along > GAP_M && lat < 1.5 && !near(W.x - W.ux * 3, W.y - W.uy * 3, 2).some((F) => F.i !== W.i && F.i !== N.i)) conts.push(N);
+    }
     if (!conts.length) continue;
     const [wnx, wny] = nrm(W.ux, W.uy);
     let lo = Infinity, hi = -Infinity; // what carries on, across W's end (W's frame)
@@ -236,19 +281,59 @@ export function tileSurface(getTile, tx, ty, size, offs = null) {
       const P = pieces[N.i]; if (P.road) continue;
       const [nx, ny] = nrm(N.ux, N.uy), [Ax, Ay] = at(W, W.a), [Bx, By] = at(W, W.b);
       const u1 = (Ax - N.x) * nx + (Ay - N.y) * ny, u2 = (Bx - N.x) * nx + (By - N.y) * ny, lo = Math.min(u1, u2), hi = Math.max(u1, u2);
-      const ca = Math.max(N.a, lo), cb = Math.min(N.b, hi); if (cb - ca < 1 || (ca - N.a < 0.05 && N.b - cb < 0.05)) continue;
+      const ca = lo, cb = hi; if (cb - ca < 1) continue; // the road's edges (the lane's own width, with the shoulders rule 8 gives it, is only ever narrowed to them)
       const c = { lo: N.e ? -cb : ca, hi: N.e ? -ca : cb, L: Math.min(10, 0.45 * lenOf(P.pts)) };
       P.cut[N.e] = P.cut[N.e] ? { lo: Math.max(P.cut[N.e].lo, c.lo), hi: Math.min(P.cut[N.e].hi, c.hi), L: Math.max(P.cut[N.e].L, c.L) } : c;
     }
   }
+  // rule 8 (2.13.9, map surfaces 3): a merge's or split's lanes reach out to the edges of the roads they join, easing
+  // from one end's to the other's, so a road's edge runs on smoothly through the junction instead of stepping in at its
+  // end. A lane reaches a road's edge on a side where it is that road's outermost lane, else stays a lane wide there:
+  // where a ramp joins, the ramp's inner edge and the main road's outer one both ease in to the lanes, and the grass
+  // between them closes in a clean, sharp V. Lane to lane (no road at an end): as the lane it carries on from.
+  const sh = new Map(); // lane piece index -> [[lo, hi] at its start, [lo, hi] at its end], in its own frame (null: not known)
+  pieces.forEach((pc, i) => { if (!pc.road && !pc.cross) sh.set(i, [null, null]); });
+  const setEnd = (N, lo, hi) => { const v = sh.get(N.i); if (v) v[N.e] = N.e ? [-hi, -lo] : [lo, hi]; }; // E frame -> the piece's own
+  const endSh = (N) => { const v = sh.get(N.i)[N.e]; return v && (N.e ? [-v[1], -v[0]] : v); }; // the piece's own -> E frame
+  const fromRoad = new Map(); for (const [W, N] of joins) if (pieces[W.i].road && sh.has(N.i)) { if (!fromRoad.has(W)) fromRoad.set(W, []); fromRoad.get(W).push(N); }
+  for (const [W, list] of fromRoad) {
+    const [wnx, wny] = nrm(W.ux, W.uy), [Ax, Ay] = at(W, W.a), [Bx, By] = at(W, W.b), lat = (N) => (N.x - W.x) * wnx + (N.y - W.y) * wny;
+    for (const N of list) {
+      const [nx, ny] = nrm(N.ux, N.uy), u1 = (Ax - N.x) * nx + (Ay - N.y) * ny, u2 = (Bx - N.x) * nx + (By - N.y) * ny; // the road's edges, across N
+      const flip = nx * wnx + ny * wny < 0, u = lat(N);
+      const outLo = !list.some((M) => M !== N && lat(M) < u - 1.5), outHi = !list.some((M) => M !== N && lat(M) > u + 1.5); // outermost on W's a / b side
+      // W's a side is N's lo side unless N faces back at W
+      const loOut = flip ? outHi : outLo, hiOut = flip ? outLo : outHi;
+      const lo = loOut ? Math.min(-CURVE_HALF, Math.min(u1, u2)) : -CURVE_HALF, hi = hiOut ? Math.max(CURVE_HALF, Math.max(u1, u2)) : CURVE_HALF;
+      setEnd(N, lo, hi);
+    }
+  }
+  // lane to lane: carry on from the lane that ends (or starts) right there, facing it
+  for (let pass = 0; pass < 4; pass++) for (const N of ends) {
+    if (!sh.has(N.i) || endSh(N)) continue;
+    let best = null, bd = 2.5;
+    for (const M of near(N.x, N.y, 2.5)) { if (M.i === N.i || !sh.has(M.i) || !endSh(M)) continue; const dot = M.ux * N.ux + M.uy * N.uy; if (dot > -0.9) continue; const d = Math.hypot(M.x - N.x, M.y - N.y) + (1 + dot) * 4; if (d < bd) { bd = d; best = M; } }
+    if (best) { const [lo, hi] = endSh(best); setEnd(N, -hi, -lo); } // facing each other: one's right is the other's left
+  }
+  // a lane end still not known: as the lane's other end; then once more lane to lane, so a chain of lanes runs on
+  // without a step where one meets the next
+  const guessed = new Set();
+  for (const v of sh.values()) { if (!v[0] && v[1]) { v[0] = v[1].slice(); guessed.add(v); v.g0 = true; } else if (!v[1] && v[0]) { v[1] = v[0].slice(); v.g1 = true; } }
+  for (let pass = 0; pass < 3; pass++) for (const N of ends) {
+    const v = sh.get(N.i); if (!v || !(N.e ? v.g1 : v.g0)) continue;
+    for (const M of near(N.x, N.y, 2.5)) { const w = sh.get(M.i); if (M.i === N.i || !w || !w[M.e] || (M.e ? w.g1 : w.g0) || M.ux * N.ux + M.uy * N.uy > -0.9) continue; const [lo, hi] = endSh(M); setEnd(N, -hi, -lo); if (N.e) v.g1 = false; else v.g0 = false; break; }
+  }
+  for (const [i, v] of sh) if (v[0] && v[1]) pieces[i].sh = v;
   // the pieces themselves (narrowed at their ends where rule 2 says)
   const crossIdx = new Set();
   for (const pc of pieces) {
     if (pc.cross) crossIdx.add(polys.length);
     const tot = lenOf(pc.pts), ease = (g) => g * g * (3 - 2 * g);
+    const ease2 = (g) => g * g * (3 - 2 * g);
     const ext = (s) => {
       let lo = pc.lo, hi = pc.hi;
-      for (const [c, u] of [[pc.cut[0], s], [pc.cut[1], tot - s]]) if (c && u < c.L) { const f = ease(1 - u / c.L); lo = Math.max(lo, pc.lo + (c.lo - pc.lo) * f); hi = Math.min(hi, pc.hi + (c.hi - pc.hi) * f); }
+      if (pc.sh) { const g = ease2(Math.max(0, Math.min(1, s / (tot || 1)))), [a0, b0] = pc.sh[0], [a1, b1] = pc.sh[1]; lo = a0 + (a1 - a0) * g; hi = b0 + (b1 - b0) * g; }
+      const lo0 = lo, hi0 = hi; for (const [c, u] of [[pc.cut[0], s], [pc.cut[1], tot - s]]) if (c && u < c.L) { const f = ease(1 - u / c.L); lo = Math.max(lo, lo0 + (c.lo - lo0) * f); hi = Math.min(hi, hi0 + (c.hi - hi0) * f); }
       return [lo, hi];
     };
     if (pc.off > MEDIAN_M) { // a grass median: the two carriageways
@@ -293,6 +378,11 @@ export function tileSurface(getTile, tx, ty, size, offs = null) {
   sol = offset(offset(sol, CLOSE_M), -CLOSE_M); // seams, gaps and inside corners
   sol = offset(offset(sol, -OPEN_M), OPEN_M); // steps and spikes: outside corners rounded too
   const A2 = SC * SC;
+  sol = sol.filter((r) => { const a = ClipperLib.Clipper.Area(r) / A2; return a > 0 ? a >= CRUMB_M2 : -a >= HOLE_M2; });
+  // rule 9 (2.13.9, map surfaces 3): the outline smoothed along its length (a few metres), as the game's roads are:
+  // a step where two pieces meet becomes a short taper, a notch or a bump fades out, and every edge runs on as one
+  // smooth line. Long straight edges and gentle curves don't move.
+  sol = smoothOutline(sol);
   sol = sol.filter((r) => { const a = ClipperLib.Clipper.Area(r) / A2; return a > 0 ? a >= CRUMB_M2 : -a >= HOLE_M2; });
   if (!sol.length) return null;
 
@@ -433,7 +523,7 @@ export function addSurfaces(dir, log = console.log, only = null) {
   log(`road surfaces: ${keys.length} tiles in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const dir = process.argv[2]; if (!dir) { console.log('usage: node tools/surfaces.mjs <map folder>'); process.exit(1); }
   addSurfaces(dir);
 }

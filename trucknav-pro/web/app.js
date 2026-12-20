@@ -1978,6 +1978,51 @@ function laneOut(L, k) {
   for (let i = i1 + 1; i < B.n; i++) push(B.X[i], B.Y[i], B.Sg[i], B.Tt[i]);
   return { c: Float64Array.from(c), s: Uint32Array.from(s), t: Float32Array.from(t), b: Uint8Array.from(b), k };
 }
+// The route line without kinks where it goes straight on (2.13.9). Where a junction piece meets a road, the line can jump
+// sideways from the junction's lane to the road's line (on a divided highway that line is in the median) and even
+// double back for a few metres. Where the way ahead and the way behind (40 m each) are within 32° of each other, points
+// that go backwards are dropped and the corners left are rounded off over up to 25 m, so a lane change reads as a drift.
+// Turns keep their shape. Cached per line object.
+const JOG_CACHE = new WeakMap();
+function straightJogs(D) {
+  if (!D || !D.c || D.c.length < 8) return D;
+  const hit = JOG_CACHE.get(D); if (hit) return hit;
+  const n = D.c.length / 2, X = new Float64Array(n), Y = new Float64Array(n), A = new Float64Array(n);
+  for (let i = 0; i < n; i++) { X[i] = D.c[2 * i]; Y[i] = D.c[2 * i + 1]; if (i) A[i] = A[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]); }
+  const BACK = 40, EASE = 25, COS = Math.cos(32 * Math.PI / 180);
+  const straight = new Int8Array(n), FX = new Float64Array(n), FY = new Float64Array(n);
+  for (let i = 0, jb = 0, jf = 0; i < n; i++) {
+    while (jb < i && A[i] - A[jb + 1] >= BACK) jb++;
+    if (jf < i) jf = i; while (jf < n - 1 && A[jf] - A[i] < BACK) jf++;
+    if (A[i] - A[jb] < BACK * 0.8 || A[jf] - A[i] < BACK * 0.8) continue;
+    const ux = X[i] - X[jb], uy = Y[i] - Y[jb], vx = X[jf] - X[i], vy = Y[jf] - Y[i], ul = Math.hypot(ux, uy), vl = Math.hypot(vx, vy);
+    if (ul < BACK * 0.5 || vl < BACK * 0.5 || (ux * vx + uy * vy) / (ul * vl) < COS) continue;
+    const fx = X[jf] - X[jb], fy = Y[jf] - Y[jb], fl = Math.hypot(fx, fy) || 1; straight[i] = 1; FX[i] = fx / fl; FY[i] = fy / fl;
+  }
+  // 1. drop points that go backwards on a straight stretch
+  const keep = []; let kx = X[0], ky = Y[0]; keep.push(0);
+  for (let i = 1; i < n; i++) {
+    if (straight[i] && (X[i] - kx) * FX[i] + (Y[i] - ky) * FY[i] < 0.3 && i < n - 1) continue;
+    keep.push(i); kx = X[i]; ky = Y[i];
+  }
+  // 2. round off the corners that are left (a sideways step, the edge of a junction piece) with a curve through them,
+  // up to EASE metres either side of the corner, not more than half of either side's length
+  const c = [], so = [], to = [], bo = [];
+  const emit = (x, y, k) => { c.push(x, y); if (D.s) so.push(D.s[k]); if (D.t) to.push(D.t[k]); if (D.b) bo.push(D.b[k]); };
+  const m = keep.length; emit(X[keep[0]], Y[keep[0]], keep[0]);
+  for (let q = 1; q < m - 1; q++) {
+    const a = keep[q - 1], i = keep[q], b = keep[q + 1];
+    const ux = X[i] - X[a], uy = Y[i] - Y[a], vx = X[b] - X[i], vy = Y[b] - Y[i], ul = Math.hypot(ux, uy), vl = Math.hypot(vx, vy);
+    const cs = ul && vl ? (ux * vx + uy * vy) / (ul * vl) : 1;
+    if (!straight[i] || cs > 0.9995 || cs < 0.2 || ul < 0.5 || vl < 0.5) { emit(X[i], Y[i], i); continue; } // a sharp step is fine: the road around it runs straight
+    const r1 = Math.min(EASE, ul / 2), r2 = Math.min(EASE, vl / 2);
+    const p0x = X[i] - ux / ul * r1, p0y = Y[i] - uy / ul * r1, p2x = X[i] + vx / vl * r2, p2y = Y[i] + vy / vl * r2, steps = Math.max(3, Math.ceil((r1 + r2) / 2));
+    for (let k = 0; k <= steps; k++) { const t = k / steps, w0 = (1 - t) ** 2, w1 = 2 * t * (1 - t), w2 = t * t; emit(w0 * p0x + w1 * X[i] + w2 * p2x, w0 * p0y + w1 * Y[i] + w2 * p2y, t < 0.5 ? a : i); }
+  }
+  if (m > 1) emit(X[keep[m - 1]], Y[keep[m - 1]], keep[m - 1]);
+  const out = { ...D, c: Float64Array.from(c), s: D.s ? Uint32Array.from(so) : D.s, t: D.t ? Float32Array.from(to) : D.t, b: D.b ? Uint8Array.from(bo) : D.b };
+  JOG_CACHE.set(D, out); return out;
+}
 // Up close: the route line in your lane, and where to put the turn point. Else null (the plain line is drawn).
 function laneRoute(r, idx, k) {
   if (SET.laneRoute === false || !S.meta || S.view.mpp >= 5) return null;
@@ -2015,7 +2060,7 @@ function drawRoute() {
   const [tx, ty] = w2g(S.view.tx ?? r.xs[idx], S.view.ty ?? r.ys[idx]); ctx.moveTo(tx, ty);
   let lx = tx, ly = ty;
   const lk = S.view.mpp < 5 ? Math.max(1, Math.min(4, Math.round((5 * S.view.mpp / LANE_W) * 4) / 4)) : 1; // lanes drawn k times wider (as in drawTiles)
-  const lane = P().laneDetail && shown('zLanes') ? laneRoute(r, idx, lk) : laneRoute(r, idx, 1), D0 = lane ? lane.draw : r.draw;
+  const lane = P().laneDetail && shown('zLanes') ? laneRoute(r, idx, lk) : laneRoute(r, idx, 1), D0 = straightJogs(lane ? lane.draw : r.draw);
   let bandK = -1;
   if (D0) { // the smooth line: skip the part of the current piece that's already behind the truck
     const D = D0, ax = r.xs[idx], ay = r.ys[idx], bx = r.xs[Math.min(r.n - 1, idx + 1)], by = r.ys[Math.min(r.n - 1, idx + 1)];

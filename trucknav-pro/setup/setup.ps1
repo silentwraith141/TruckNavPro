@@ -493,6 +493,7 @@ function Map-Steps($g, $appDir) {
 }
 
 $MapFormat = 14   # tools/build-mapdata.mjs writes this as meta.json "version" (version.json "mapFormat" wins)
+function Get-SurfaceVersion($dir) { $v = $(if ($dir) { Read-Json (Join-Path $dir 'version.json') } else { $null }); if ($v -and $v.surfaces) { return [int]$v.surfaces }; return 1 }
 function Get-MapFormat($dir) { $v = $(if ($dir) { Read-Json (Join-Path $dir 'version.json') } else { $null }); if ($v -and $v.mapFormat) { return [int]$v.mapFormat }; return $MapFormat }
 $MapNames = @{ 1 = 'before 2.1'; 2 = '2.1 - 2.2'; 3 = '2.3'; 4 = '2.4 or newer' }
 function Get-MapInfo {
@@ -511,7 +512,17 @@ function Refresh-MapSteps($appDir, [switch]$All) {
   $steps = @(); $MapFormat = Get-MapFormat $appDir; $repaired = $false
   foreach ($g in @(@{ id = 'ats'; name = 'American Truck Simulator'; map = 'usa' }, @{ id = 'ets2'; name = 'Euro Truck Simulator 2'; map = 'europe' })) {
     $meta = Read-Json (Join-Path $HomeDir "data/$($g.id)/meta.json"); if (-not $meta) { continue }
-    if (-not $All -and [int]$meta.version -ge $MapFormat) { continue }
+    if (-not $All -and [int]$meta.version -ge $MapFormat) {
+      # the map is current, but its road surfaces may be from an older drawing (2.13.9: smooth merges): redrawn from the map itself
+      $sv = 0; if ($meta.surfaces) { $sv = [int]$meta.surfaces }
+      if ($sv -lt (Get-SurfaceVersion $appDir) -and (Test-Path (Join-Path $appDir 'tools/surfaces.mjs'))) {
+        $out = Join-Path $HomeDir "data/$($g.id)"
+        $s = New-Step "$($g.name) map: redraw road surfaces (smoother merges)" $(if ($Test) { 2 } else { 600 * $(if ($g.id -eq 'ets2') { 1.5 } else { 1.0 }) }) ([scriptblock]::Create("Start-Proc 'node' @('--max-old-space-size=8000', '$(Esc $appDir)\tools\surfaces.mjs', '$(Esc $out)') '$(Esc $appDir)'"))
+        $s.optional = $true; $s.hint = 'the map still works with the old road surfaces; run Update again to retry'
+        $steps += $s
+      }
+      continue
+    }
     $work = Join-Path $HomeDir "work/$($g.id)"; $out = Join-Path $HomeDir "data/$($g.id)"; $id = $g.id
     $ready = (Test-Path (Join-Path $work "parsed/$($g.map)-nodes.json")) -and (Test-Path (Join-Path $work "gen/$id.geojson")) -and (Test-Path (Join-Path $work "gen/$($g.map)-graph.json"))
     if (-not $ready) {

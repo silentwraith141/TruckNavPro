@@ -9,11 +9,18 @@ Already installed? Run Setup from the new zip and click **Update**. Coming from 
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
 ## New in 2.13.9
-Your maps stay as they are (no map refresh needed). Run Update with the game closed, so the new GPS plugin is installed.
+Run Update with the game closed, so the new GPS plugin is installed. Update also redraws your maps' road surfaces
+(about 10 minutes per game, from the map you already have: no game files or full rebuild needed).
 - **Next stop bar for pins set in the game.** With a pin (waypoint) on the in-game map, a second bar above the trip bar
   shows the next stop with its own arrival time, time left and distance, like the game's route advisor set to "next
   destination". The pin is a stop on the route: it's announced as you get close and marked when you reach it. Stops you
   add in TruckNav Pro get the same bar.
+- **Road shapes that look like the game.** Where ramps join or leave, the road's edges now run on smoothly through the
+  junction: the lanes reach out to the edges of the roads they join, so there are no notches or steps where a road
+  meets a junction, two ramps merge into one in a clean Y, and gaps between junction pieces in the same lane are
+  filled. The whole outline is then smoothed over a few metres, which also tidies up crossroads and road ends.
+- **Straighter route line through merges.** The blue line no longer zig-zags or hooks back where the map's lines jog
+  sideways at a merge: small sideways steps on a straight stretch are eased into a smooth curve.
 
 ## New in 2.13.8
 Your maps stay as they are (no map refresh needed).
