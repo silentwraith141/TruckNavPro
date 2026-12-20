@@ -18,6 +18,9 @@ Your maps stay as they are (no map refresh needed).
   (fastest / shortest), and TruckNav Pro then planned its own route to the job and stopped following the game's: a pin
   or stop set in game was ignored, with "off route" over and over. The game's route now stays the game's, and when you
   leave our line but are on the game's route, TruckNav Pro takes the game's route again.
+- **After a U-turn the game's route is kept.** A route started at the next road point ahead, which on a long road can be
+  a few hundred metres away, so you were "off route" from the start and TruckNav Pro replanned without your pin. Routes
+  (ours and the game's) now start on the road you're on.
 - **Stops you add in game are on the route.** A fuel, rest or repair stop added in the game's route advisor was ignored
   because the route still ended at the same place. The route now goes by the stop, in the order the game plans it.
 - **Button box and wheel buttons work.** The part of TruckNav Pro that reads controllers stopped after its first message
@@ -26,6 +29,9 @@ Your maps stay as they are (no map refresh needed).
 - **The sleep planner after you sleep.** It now offers the furthest truck stop you can still reach (it only ever looked at
   the next 6, so after a sleep it kept showing the same one), and it no longer comes and goes in towns, where the game's
   clock runs at a different speed. If one sleep isn't enough for the whole trip, it still says so.
+- **"Route updated" only when it is.** With the game paused (its map open, a menu, alt-tab) the game keeps reporting
+  your last speed, so standing still counted as driving off the route and it said "Route updated" every minute. Paused
+  now counts as stopped, and the same route planned again isn't announced.
 - **No more rerouting every few seconds** while you turn round in a truck stop's lot: each new try waits longer.
 - **SimHub with the game.** Like MOZA Pit House: tick *Open SimHub automatically* in TruckNav Pro Setup (Install /
   change options), or run `enable-simhub.bat`. It opens when ATS or ETS2 starts and closes about a minute after you

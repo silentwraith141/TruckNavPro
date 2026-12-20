@@ -59,6 +59,19 @@ export class Router {
     return best;
   }
 
+  // The road piece the truck is on, as states: prev = its start (behind you), next = its end (ahead), or null (2.13.8).
+  // A route found from startStates() starts at `next`; putting `prev` in front makes the route include the piece you're
+  // on. On a long straight road the next road point can be hundreds of metres ahead, and a route starting there left you
+  // "off route" right away, so it was planned again and again (after a U-turn, or in a truck stop's lot).
+  pieceUnder(x, y, hx, hy) {
+    const on = this.roadUnder(x, y, hx, hy); if (!on) return null;
+    const off = this.md.off; let lo = 0, hi = off.length - 2;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (off[mid] <= on.e) lo = mid; else hi = mid - 1; }
+    return { prev: lo, next: this.md.to[on.e] };
+  }
+  // a route's states, with the piece you're on in front when the route starts at its end
+  withPiece(states, piece) { return piece && states.length && states[0] === piece.next && states[0] !== piece.prev ? [piece.prev, ...states] : states; }
+
   startStates(x, y, hx, hy, loose = false) {
     const md = this.md, out = [];
     const on = loose ? null : this.roadUnder(x, y, hx, hy);

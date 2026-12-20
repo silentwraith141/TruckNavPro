@@ -299,7 +299,7 @@ function applyGameRoute() {
   }
   groute.lastBuild = Date.now(); groute.builtSeq = groute.seq;
   const t0 = Date.now();
-  const res = buildGameRoute(m.md, m.router, groute.items, (it) => labelForPoint(m.md, tele.job, it.x, it.y));
+  const res = buildGameRoute(m.md, m.router, groute.items, (it) => labelForPoint(m.md, tele.job, it.x, it.y), { x: tele.x, y: tele.y, hx: tele.hx, hy: tele.hy });
   groute.matched = res.matched || 0; groute.total = res.total || 0;
   if (res.error) {
     if (groute.error !== res.error) log('in-game route not usable:', res.error);
@@ -309,17 +309,19 @@ function applyGameRoute() {
   }
   groute.error = null;
   { const last = groute.items[groute.items.length - 1]; groute.builtDest = last ? { x: last.x, y: last.y } : null; }
-  const wasOff = nav.source === 'game' && nav.route && nav.route.offCount > 0;
+  const wasOff = nav.source === 'game' && nav.route && nav.route.offCount > 0, prevSig = routeSig(nav.route);
   const keepArrived = nav.arrived && nav.route && nav.route.dest && route0SameDest(nav.route, res.route);
   const route = res.route;
   addYards(m.md, route); markArrival(route);
   Object.assign(nav, { route, target: route.legs[0].target, stops: [], label: route.dest.label, source: 'game', arrived: keepArrived, error: null, progress: null });
-  if (wasOff) nav.rerouted = Date.now();
+  if (wasOff && routeSig(route) !== prevSig) nav.rerouted = Date.now();
   nav.progress = trackProgress(route, tele.x, tele.y);
   log(`following in-game route -> ${route.dest.label}: ${(route.totalD / 1000).toFixed(1)} km, ${route.maneuvers.length - 1} maneuvers${res.rough ? ' (line only)' : ''}, ${res.matched}/${res.total} points matched, ${Date.now() - t0} ms`);
   broadcastRoute();
 }
 
+// a route's shape in a few numbers: the same road points and length = the same route
+const routeSig = (r) => (r && r.xs && r.xs.length ? `${r.xs.length}:${Math.round(r.totalD)}:${Math.round(r.xs[r.xs.length - 1])}:${Math.round(r.ys[r.ys.length - 1])}` : '');
 // the game's current route, built again and taken if the truck is on it (2.13.8); false if there is none or you're off it
 function retakeGameRoute() {
   if (!groute.items || nav.source === 'manual' || !tele.sdk) return false;
@@ -373,6 +375,7 @@ function planChain(md, router, targets, mode) {
     }
   }
   if (!starts.length) return { error: 'Could not find your road on the map' };
+  const piece = fromYard ? null : router.pieceUnder(tele.x, tele.y, tele.hx, tele.hy); // 2.13.8: include the road under you
   const all = [];
   const legs = [];
   for (const t of targets) {
@@ -381,7 +384,7 @@ function planChain(md, router, targets, mode) {
     let found = router.search(starts, res.targets, { dijkstra: res.dijkstra, mode });
     if (!found && !all.length) { const loose = router.startStates(tele.x, tele.y, tele.hx, tele.hy, true); if (loose.length) { found = router.search(loose, res.targets, { dijkstra: res.dijkstra, mode }); if (found) log('route: no way on from the road you are on, starting from a road nearby'); } } // e.g. a dead end ahead
     if (!found) return { error: `No route to ${res.short}` };
-    const st = all.length ? found.states.slice(1) : found.states;
+    const st = all.length ? found.states.slice(1) : router.withPiece(found.states, piece);
     all.push(...st);
     // a "nearest" search found one specific place: remember it so reroutes go to the same one
     const resolved = t.kind === 'nearest' ? { kind: 'point', x: md.x[found.target], y: md.y[found.target], label: res.label, sub: 'Nearest' } : t;
@@ -690,6 +693,9 @@ function tick() {
     // off the route (2.13.4): the distance is now measured to the road's real curve, so a tighter limit is safe and a
     // bend no longer looks like leaving the route; well clear of it, it counts twice as fast
     else if (nav.inYard) nav.route.offCount = 0; // in a yard: reroute (if still needed) once you've left it
+    // 2.13.8: paused (the game's map, a menu, alt-tab) the game keeps reporting the last speed, so standing still counted
+    // as driving off the route and it rerouted (and said "Route updated") every minute: wait until you drive again
+    else if (tele.paused) { /* nothing */ }
     // 2.13.8: also when you're still close to the line but driving across it or against it (the first part of a wrong
     // street in town), so a wrong turn is noticed before you've gone a block
     else if (p && !nav.arrived && offRoute(p, tele.hx, tele.hy, tele.speed)) {
@@ -706,12 +712,14 @@ function tick() {
         nav.lastReroute = Date.now();
         // 2.13.8: you may be following the game's route (to a pin or a stop you set in game) while ours went elsewhere:
         // take the game's route again first, and plan our own only if you're not on that either
-        if (retakeGameRoute()) { log('off route - back on the in-game route'); nav.rerouted = Date.now(); }
+        // "Route updated" only when the route really changed (2.13.8), not when the same route is planned again
+        const before = routeSig(nav.route);
+        if (retakeGameRoute()) { log('off route - back on the in-game route'); if (routeSig(nav.route) !== before) nav.rerouted = Date.now(); }
         else {
           if (nav.source === 'game') nav.source = 'job'; // plan to the same end point ourselves
           log('off route - rerouting');
           const r = replan(nav.source, 'reroute');
-          if (r.error) { nav.error = r.error; if (nav.route) nav.route.offCount = 0; } else nav.rerouted = Date.now();
+          if (r.error) { nav.error = r.error; if (nav.route) nav.route.offCount = 0; } else if (routeSig(nav.route) !== before) nav.rerouted = Date.now();
         }
       }
     } else if (nav.route) { nav.route.offCount = 0; if (Date.now() - nav.lastReroute > 15000) nav.rerouteStreak = 0; }

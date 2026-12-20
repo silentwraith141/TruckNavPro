@@ -26,7 +26,10 @@ export function decodeItems(b64, n) {
 
 // Build a drivable route that follows the game's nodes on the road graph.
 // Returns { route, matched, total } or { error }.
-export function buildGameRoute(md, router, items, labelFor) {
+// truck (2.13.8, optional) = { x, y, hx, hy }: the game's route starts at the next road point ahead of you, which on a
+// long road can be a few hundred metres away (after a U-turn, say). The route then starts from where you are, so you're
+// on it from the first metre instead of "off route" and replanned without the game's pins and stops.
+export function buildGameRoute(md, router, items, labelFor, truck = null) {
   if (items.length < 2) return { error: 'Game route is empty' };
   // 1. game nodes -> TruckNav Pro graph nodes (same map data, so positions agree to within a metre)
   const seq = [];
@@ -47,6 +50,11 @@ export function buildGameRoute(md, router, items, labelFor) {
   const states = [];
   let starts = [[seq[0] * 2, 0], [seq[0] * 2 + 1, 0]].filter(([s]) => md.off[s] !== md.off[s + 1]);
   let fails = 0;
+  if (truck && Math.hypot(md.x[seq[0]] - truck.x, md.y[seq[0]] - truck.y) > 25) {
+    const from = router.startStates(truck.x, truck.y, truck.hx, truck.hy), piece = router.pieceUnder(truck.x, truck.y, truck.hx, truck.hy);
+    const lead = from.length ? router.search(from, new Set([seq[0]]), { maxPops: 20000, heapCap: 4096 }) : null;
+    if (lead && lead.states.length) { const st = router.withPiece(lead.states, piece); if (st.length > 1) { states.push(...st); starts = [[st[st.length - 1], 0]]; } }
+  }
   for (let k = 1; k < seq.length; k++) {
     if (!starts.length) break;
     const found = router.search(starts, new Set([seq[k]]), { maxPops: 3000, heapCap: 512 });
