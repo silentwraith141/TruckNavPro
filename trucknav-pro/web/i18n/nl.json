@@ -825,5 +825,6 @@
  "Your destination is on the left": "Je bestemming is aan de linkerkant",
  "Cruise": "Cruise",
  "Cruise control": "Cruisecontrol",
- "Position marker": "Positiemarkering"
+ "Position marker": "Positiemarkering",
+ "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet.": "Alleen de eerste 32 knoppen van een controller kunnen worden gelezen. Hogere knoppen op {names} werken nog niet."
 }

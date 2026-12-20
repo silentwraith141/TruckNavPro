@@ -825,5 +825,6 @@
  "Your destination is on the left": "Seu destino está à esquerda",
  "Cruise": "Piloto aut.",
  "Cruise control": "Piloto automático",
- "Position marker": "Marcador de posição"
+ "Position marker": "Marcador de posição",
+ "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet.": "Só é possível ler os primeiros 32 botões de um controle. Os botões acima disso em {names} ainda não funcionam."
 }

@@ -19,7 +19,7 @@ export function createControls({ home, here, sim, log, onAction, onMusic }) {
   let cfg = { enabled: true, binds: {} };
   try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (c && typeof c === 'object') cfg = { enabled: c.enabled !== false, binds: c.binds || {} }; } catch {}
   const save = () => { try { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(file, JSON.stringify(cfg, null, 1)); } catch (e) { log('controls: could not save:', e.message); } };
-  let proc = null, devices = [], learning = null, lastPress = null, restartT = null;
+  let proc = null, devices = [], many = [], learning = null, lastPress = null, restartT = null;
 
   const sameInput = (a, b) => (a.key != null ? a.key === b.key : a.dev === b.dev && a.b === b.b);
   const label = (inp) => (inp.key != null ? `Key ${inp.name}` : `${inp.name} · ${inp.b > 100 ? ['hat up', 'hat right', 'hat down', 'hat left'][inp.b - 101] : 'button ' + inp.b}`);
@@ -40,14 +40,18 @@ export function createControls({ home, here, sim, log, onAction, onMusic }) {
   function start() {
     if (sim || process.platform !== 'win32' || proc) return;
     const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    proc = spawn(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'controls.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    proc = spawn(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'controls.ps1'), '-ParentPid', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = '';
     proc.stdout.on('data', (d) => {
       buf += d; let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
         let m; try { m = JSON.parse(line); } catch { continue; }
-        if (m.t === 'devs') { devices = m.list || []; log(`controls: ${devices.length ? devices.join(', ') : 'no game controllers found'}`); }
+        if (m.t === 'devs') {
+          devices = m.list || []; const nb = Array.isArray(m.nb) ? m.nb : [];
+          many = devices.filter((_, k) => nb[k] > 32);
+          log(`controls: ${devices.length ? devices.map((d, k) => (nb[k] ? `${d} (${nb[k]} buttons)` : d)).join(', ') : 'no game controllers found'}`);
+        }
         else if (m.t === 'btn') press({ dev: m.dev, name: m.name, b: m.b });
         else if (m.t === 'key') press({ key: m.vk, name: m.name });
       }
@@ -62,7 +66,7 @@ export function createControls({ home, here, sim, log, onAction, onMusic }) {
 
   return {
     state() {
-      return { enabled: cfg.enabled, available: sim || process.platform === 'win32', devices, actions: ACTIONS.map((a) => a[0]),
+      return { enabled: cfg.enabled, available: sim || process.platform === 'win32', devices, many, actions: ACTIONS.map((a) => a[0]),
         binds: Object.fromEntries(Object.entries(cfg.binds).map(([k, v]) => [k, v.map((i) => ({ ...i, label: label(i) }))])), learning: !!learning };
     },
     setEnabled(on) { cfg.enabled = !!on; save(); if (on) start(); else stop(); },

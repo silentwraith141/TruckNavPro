@@ -15,8 +15,12 @@ export function decodeItems(b64, n) {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(d)) continue;
     items.push({ uid: buf.readBigUInt64LE(o).toString(16), x, y, d });
   }
-  // the route lists distances to the end: largest first = start of the route
-  items.sort((a, b) => b.d - a.d);
+  // The game lists its route in order. Which end is the start: the distances to the end mostly go down from the start.
+  // 2.13.8: keep the game's order instead of sorting by that distance. With a stop added in game (fuel, rest, repair)
+  // the distance can count to the stop for the first part, and sorting then shuffled the two parts together.
+  let down = 0, up = 0;
+  for (let i = 1; i < items.length; i++) { if (items[i].d < items[i - 1].d) down++; else if (items[i].d > items[i - 1].d) up++; }
+  if (up > down) items.reverse();
   return items;
 }
 

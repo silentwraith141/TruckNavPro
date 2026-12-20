@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { MapData } from './mapdata.mjs';
 import { Router } from './router.mjs';
-import { buildRoute, trackProgress, spliceEnds, arrivalSide } from './nav.mjs';
+import { buildRoute, trackProgress, spliceEnds, arrivalSide, offRoute, routeFollows } from './nav.mjs';
 import { yardAt, yardPath, yardOutside, yardBox, gateInside } from './yard.mjs';
 import { mapSample } from './mapsample.mjs';
 import { decodeItems, buildGameRoute, labelForPoint } from './gameroute.mjs';
@@ -268,6 +268,16 @@ function route0SameDest(a, b) { // same destination (within 60 m)? then arriving
   const da = a.legs && a.legs[a.legs.length - 1], db = b.legs && b.legs[b.legs.length - 1];
   return !!(da && db && Math.hypot((da.x ?? 0) - (db.x ?? 0), (da.y ?? 0) - (db.y ?? 0)) < 60);
 }
+// the game's route points from the truck on (every few, up to 400 checks) all lie on our route
+function gameRouteSameWay(route, items, along) {
+  let k0 = 0, bd = Infinity;
+  for (let i = 0; i < items.length; i++) { const d = Math.hypot(items[i].x - tele.x, items[i].y - tele.y); if (d < bd) { bd = d; k0 = i; } }
+  // only points that are on our map's roads too (our route was built from those; a game point we have no road for is skipped)
+  const m = getMap(tele.game), md = m && m.md;
+  const rest = items.slice(k0).filter((it) => !md || md.near(it.x, it.y, 4).length), step = Math.max(1, Math.ceil(rest.length / 400));
+  const pts = rest.filter((_, i) => i % step === 0 || i === rest.length - 1);
+  return routeFollows(route, pts, along);
+}
 function applyGameRoute() {
   if (!groute.items) {
     if (nav.source === 'game') { log('in-game route cleared'); clearRoute(); nav.jobKey = null; }
@@ -280,7 +290,9 @@ function applyGameRoute() {
   if (!m || !tele.sdk) return;
   { // the game re-sends its route as you drive: keep ours when it still goes to the same place and we're on it (no new route, no repeated prompts)
     const last = groute.items[groute.items.length - 1];
-    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && Date.now() - (nav.progressAt || 0) < 3000) { groute.builtSeq = groute.seq; return; }
+    // 2.13.8: and only when it still goes the same way. Before, the same end point was enough, so a stop added in game
+    // (fuel, rest, repair) and the game's own reroute after a wrong turn were thrown away while you were near our line.
+    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && Date.now() - (nav.progressAt || 0) < 3000 && gameRouteSameWay(nav.route, groute.items, nav.progress.along)) { groute.builtSeq = groute.seq; return; }
   }
   groute.lastBuild = Date.now(); groute.builtSeq = groute.seq;
   const t0 = Date.now();
@@ -665,10 +677,14 @@ function tick() {
     // off the route (2.13.4): the distance is now measured to the road's real curve, so a tighter limit is safe and a
     // bend no longer looks like leaving the route; well clear of it, it counts twice as fast
     else if (nav.inYard) nav.route.offCount = 0; // in a yard: reroute (if still needed) once you've left it
-    else if (p && !nav.arrived && p.offset > 35 && tele.speed > 1) {
+    // 2.13.8: also when you're still close to the line but driving across it or against it (the first part of a wrong
+    // street in town), so a wrong turn is noticed before you've gone a block
+    else if (p && !nav.arrived && offRoute(p, tele.hx, tele.hy, tele.speed)) {
+      const how = offRoute(p, tele.hx, tele.hy, tele.speed);
       nav.route.offCount += p.offset > 80 ? 2 : 1;
-      // following the game's route: the game replans by itself, so give it time before we step in
-      const wait = nav.source === 'game' ? 40 : 5;
+      // following the game's route: the game replans by itself (and its new route is now taken up), so we step in only
+      // if it hasn't after about 4 s. Heading away while still close needs a little longer than being clearly off.
+      const wait = nav.source === 'game' ? 20 : how === 2 ? 5 : 8;
       if (nav.route.offCount >= wait && Date.now() - nav.lastReroute > 4000) {
         if (nav.source === 'game') nav.source = 'job'; // plan to the same end point ourselves
         nav.lastReroute = Date.now();

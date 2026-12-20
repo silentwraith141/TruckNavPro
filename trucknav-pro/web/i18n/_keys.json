@@ -824,5 +824,6 @@
  "Your destination is on the left",
  "Cruise",
  "Cruise control",
- "Position marker"
+ "Position marker",
+ "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet."
 ]

@@ -825,5 +825,6 @@
  "Your destination is on the left": "Dein Ziel liegt links",
  "Cruise": "Tempomat",
  "Cruise control": "Tempomat",
- "Position marker": "Positionsmarker"
+ "Position marker": "Positionsmarker",
+ "Only the first 32 buttons of a controller can be read. Higher buttons on {names} won't work yet.": "Von einem Controller lassen sich nur die ersten 32 Tasten lesen. Höhere Tasten an {names} funktionieren noch nicht."
 }

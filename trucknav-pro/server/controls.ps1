@@ -2,9 +2,10 @@
 # one JSON line per press for TruckNav Pro. It works while the game has focus. Read-only: it never sends input anywhere.
 #   {"t":"btn","dev":"<vendor>:<product>:<name>","name":"<name>","b":7}     button 7 pressed (hat directions are b 101-104)
 #   {"t":"key","vk":120,"name":"F9"}                                         keyboard key pressed (only keys you assigned, or any while learning)
-#   {"t":"devs","list":[...]}                                                controllers found (sent at start and when it changes)
+#   {"t":"devs","list":[...],"nb":[...]}                                     controllers found and their button counts (at start and when it changes)
+# The Windows joystick API reads a controller's first 32 buttons; higher ones (some wheels and button boxes) aren't seen.
 # Commands on stdin: "keys 120,121" = keys to watch; "learn 1" / "learn 0" = watch every key for one assignment.
-param([switch]$Test)
+param([switch]$Test, [int]$ParentPid = 0)
 $ErrorActionPreference = 'Stop'
 if (-not $Test) {
 Add-Type -TypeDefinition @"
@@ -21,9 +22,9 @@ public static class TnpJoy {
   public static int Read(int id, out int buttons, out int pov) {
     JOYINFOEX ji = new JOYINFOEX(); ji.dwSize = Marshal.SizeOf(ji); ji.dwFlags = 0xFF; // JOY_RETURNALL
     int r = joyGetPosEx(id, ref ji); buttons = ji.dwButtons; pov = ji.dwPOV; return r; }
-  public static string Name(int id, out int vid, out int pid) {
+  public static string Name(int id, out int vid, out int pid, out int nb) {
     JOYCAPSW c = new JOYCAPSW(); int r = joyGetDevCapsW((IntPtr)id, ref c, Marshal.SizeOf(c));
-    vid = c.wMid; pid = c.wPid; return r == 0 ? c.szPname : null; }
+    vid = c.wMid; pid = c.wPid; nb = (int)c.wNumButtons; return r == 0 ? c.szPname : null; }
 }
 "@
 }
@@ -41,17 +42,28 @@ function Key-Name([int]$vk) {
 $skipKeys = @(1, 2, 4, 5, 6, 16, 17, 18, 27, 91, 92, 93, 160, 161, 162, 163, 164, 165)
 
 $watch = @(); $learn = $false
-$stdin = [Console]::In; $pending = $stdin.ReadLineAsync()
+# 2.13.8: read commands without waiting for them. [Console]::In.ReadLineAsync() in Windows PowerShell 5.1 does not
+# return until a line arrives, so the loop stopped at the first command and never read a button or a controller.
+# A StreamReader on the raw input stream reads in the background instead.
+$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
+$pending = $stdin.ReadLineAsync()
+$lastParentCheck = [DateTime]::Now
 $devs = @{}; $prevBtn = @{}; $prevPov = @{}; $prevKey = @{}; $lastScan = [DateTime]::MinValue; $sig = ''
 if ($Test) { Out-Line @{ t = 'devs'; list = @() } }
 while ($true) {
   # commands from TruckNav Pro
   while ($pending.IsCompleted) {
+    if ($pending.IsFaulted -or $pending.IsCanceled) { exit 0 }
     $line = $pending.Result; if ($null -eq $line) { exit 0 }
     if ($line -match '^keys\s*(.*)$') { $watch = @($Matches[1] -split ',' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ }) }
     elseif ($line -match '^learn\s+(\d)') { $learn = $Matches[1] -eq '1'; $prevKey = @{} }
     elseif ($line -eq 'quit') { exit 0 }
     $pending = $stdin.ReadLineAsync()
+  }
+  # TruckNav Pro closed without telling us: stop too
+  if ($ParentPid -gt 0 -and ([DateTime]::Now - $lastParentCheck).TotalSeconds -ge 5) {
+    $lastParentCheck = [DateTime]::Now
+    if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { exit 0 }
   }
   if ($Test) { Start-Sleep -Milliseconds 50; continue }
   # which controllers are plugged in (every 3 s)
@@ -59,11 +71,11 @@ while ($true) {
     $lastScan = [DateTime]::Now; $found = @{}
     for ($i = 0; $i -lt 16; $i++) {
       $b = 0; $p = 0
-      if ([TnpJoy]::Read($i, [ref]$b, [ref]$p) -eq 0) { $v = 0; $pd = 0; $n = [TnpJoy]::Name($i, [ref]$v, [ref]$pd); if (-not $n) { $n = "Controller $($i + 1)" }; $found[$i] = @{ id = "{0:x4}:{1:x4}:{2}" -f $v, $pd, $n.Trim(); name = $n.Trim() } }
+      if ([TnpJoy]::Read($i, [ref]$b, [ref]$p) -eq 0) { $v = 0; $pd = 0; $nb = 0; $n = [TnpJoy]::Name($i, [ref]$v, [ref]$pd, [ref]$nb); if (-not $n) { $n = "Controller $($i + 1)" }; $found[$i] = @{ id = "{0:x4}:{1:x4}:{2}" -f $v, $pd, $n.Trim(); name = $n.Trim(); nb = $nb } }
     }
     $devs = $found
     $s2 = ($devs.Keys | Sort-Object | ForEach-Object { $devs[$_].id }) -join '|'
-    if ($s2 -ne $sig) { $sig = $s2; Out-Line @{ t = 'devs'; list = @($devs.Keys | Sort-Object | ForEach-Object { $devs[$_].name }) } }
+    if ($s2 -ne $sig) { $sig = $s2; Out-Line @{ t = 'devs'; list = @($devs.Keys | Sort-Object | ForEach-Object { $devs[$_].name }); nb = @($devs.Keys | Sort-Object | ForEach-Object { $devs[$_].nb }) } }
   }
   foreach ($i in @($devs.Keys)) {
     $b = 0; $p = 0

@@ -320,7 +320,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.13.7';
+const PAGE_VER = '2.13.8';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -766,6 +766,7 @@ function renderSettings() {
       b.innerHTML = `${!c.available ? '<p class="note">Button controls need TruckNav Pro running on Windows.</p>' : ''}
         <p class="note">Tap Assign, then press the button (or key) within 10 seconds. It works while the game is in front.</p>
         <p class="note">${c.devices.length ? `<span>Controllers found:</span> <span data-noi18n>${esc(c.devices.join(', '))}</span>` : 'No controllers found yet. Plug one in and give it a few seconds.'}</p>
+        ${c.many && c.many.length ? `<p class="note">${esc(t('Only the first 32 buttons of a controller can be read. Higher buttons on {names} won\'t work yet.', { names: c.many.join(', ') }))}</p>` : ''}
         <div class="set-sec"><h3>Map</h3><div class="set-group">${rowsFor(['zoom_in', 'zoom_out', 'auto_zoom', 'follow', 'overview', 'view3d', 'north_up'])}</div></div>
         <div class="set-sec"><h3>Voice</h3><div class="set-group">${rowsFor(['voice', 'repeat'])}</div></div>
         <div class="set-sec"><h3>Screens</h3><div class="set-group">${rowsFor(['scr_dash', 'scr_map', 'scr_gauges', 'scr_music', 'scr_job'])}</div></div>

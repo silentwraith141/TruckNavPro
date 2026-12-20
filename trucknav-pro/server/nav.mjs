@@ -477,13 +477,53 @@ export function trackProgress(route, x, y) {
   const tAlong = cumT[bi] + bt * (cumT[bi + 1] - cumT[bi]);
   const next = route.maneuvers.find((m) => m.d > along + 5) || route.maneuvers[route.maneuvers.length - 1];
   const after = route.maneuvers.find((m) => m.d > next.d + 1) || null;
+  // which way the route runs where you are (2.13.8), so turning down the wrong street counts even while still close to it
+  const ddx = T.x[pick.j + 1] - T.x[pick.j], ddy = T.y[pick.j + 1] - T.y[pick.j], dl = Math.hypot(ddx, ddy);
   return {
-    offset: best0, idx: bi, along,
+    offset: best0, idx: bi, along, dir: dl > 0.01 ? [ddx / dl, ddy / dl] : null,
     remainD: Math.max(0, route.totalD - along), remainT: Math.max(0, route.totalT - tAlong),
     next: next ? { ...next, dist: Math.max(0, next.d - along) } : null,
     then: after && after.d - next.d < 400 ? { type: after.type, mod: after.mod, label: after.label, road: after.road, exitNo: after.exitNo, angle: after.angle, rb: after.rb } : null,
     prev: (() => { const k = route.maneuvers.indexOf(next); const pm = k > 0 ? route.maneuvers[k - 1] : null; return pm ? { road: pm.road || null } : { road: route.road0 || null }; })(),
   };
+}
+
+// Off the route? (2.13.8) Far from the line, or still close to it but driving across it or the other way: the first
+// metres down a wrong street are within 35 m of the route, and in a city grid you can stay that close for a block.
+// Returns 0 (on the route), 1 (heading away from it) or 2 (off it). (hx, hy) = truck heading, speed in m/s.
+export function offRoute(p, hx, hy, speed) {
+  if (!p || !(speed > 1)) return 0;
+  if (p.offset > 35) return 2;
+  if (p.dir && speed > 2 && p.offset > 12 && hx * p.dir[0] + hy * p.dir[1] < 0.4) return 1;
+  return 0;
+}
+
+// Does the game's route (its road points, from the truck on) follow our route? (2.13.8) Used to keep our route when the
+// game re-sends the same one; a stop added in game, or the game's own reroute after a wrong turn, changes the way and so
+// isn't the same route even though it ends at the same place. pts = [{x, y}], fromAlong = where the truck is on ours.
+export function routeFollows(route, pts, fromAlong = 0, tol = 25) {
+  const T = routeTrack(route), C = 64;
+  if (route._grid !== T) {
+    const g = new Map();
+    for (let j = 0; j < T.x.length - 1; j++) {
+      const x0 = Math.floor((Math.min(T.x[j], T.x[j + 1]) - tol) / C), x1 = Math.floor((Math.max(T.x[j], T.x[j + 1]) + tol) / C);
+      const y0 = Math.floor((Math.min(T.y[j], T.y[j + 1]) - tol) / C), y1 = Math.floor((Math.max(T.y[j], T.y[j + 1]) + tol) / C);
+      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) { const k = cx * 100003 + cy; let a = g.get(k); if (!a) g.set(k, (a = [])); a.push(j); }
+    }
+    route._grid = T; route._gridCells = g;
+  }
+  const g = route._gridCells;
+  for (const pt of pts) {
+    const list = g.get(Math.floor(pt.x / C) * 100003 + Math.floor(pt.y / C)); let ok = false;
+    for (const j of list || []) {
+      if (T.a[j + 1] < fromAlong - 150) continue; // a part of our route already behind you doesn't count
+      const ax = T.x[j], ay = T.y[j], dx = T.x[j + 1] - ax, dy = T.y[j + 1] - ay, L = dx * dx + dy * dy;
+      const f = L ? Math.max(0, Math.min(1, ((pt.x - ax) * dx + (pt.y - ay) * dy) / L)) : 0;
+      if (Math.hypot(ax + f * dx - pt.x, ay + f * dy - pt.y) <= tol) { ok = true; break; }
+    }
+    if (!ok) return false;
+  }
+  return true;
 }
 
 // The route line as drawn: the road's real curves between nodes. With node directions (maps from 2.6 on)
