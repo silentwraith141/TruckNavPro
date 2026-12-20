@@ -5,6 +5,51 @@ import { roadName } from './mapdata.mjs';
 const bearing = (ax, ay, bx, by) => Math.atan2(bx - ax, -(by - ay)) * 180 / Math.PI; // 0 = north, clockwise
 const norm = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
 
+// Is this state on a roundabout ring built from separate road pieces? Walks the road always taking the inside way
+// (leftmost where traffic goes round anticlockwise, rightmost for clockwise, as in the UK). A ring: back at the start
+// within 1.5 km after one smooth full circle (no sharp turns, no long straight sides), one-way all round.
+// Returns { dir } (+1 clockwise, -1 anticlockwise) or null. Remembered per state.
+export function ringAt(md, s0) {
+  const C = md._ring || (md._ring = new Map());
+  if (C.has(s0)) return C.get(s0);
+  let found = null;
+  const n0 = s0 >> 1, x0 = md.x[n0], y0 = md.y[n0];
+  const backOk = (from, to) => { for (let e = md.off[to ^ 1]; e < md.off[(to ^ 1) + 1]; e++) if ((md.to[e] >> 1) === (from >> 1)) return false; return true; }; // one-way
+  outer: for (let e0 = md.off[s0]; e0 < md.off[s0 + 1]; e0++) {
+    const t1 = md.to[e0], n1 = t1 >> 1, L1 = Math.hypot(md.x[n1] - x0, md.y[n1] - y0);
+    if (L1 < 0.5 || !backOk(s0, t1)) continue;
+    const b1 = bearing(x0, y0, md.x[n1], md.y[n1]);
+    for (const dir of [-1, 1]) {
+      let cur = t1, cx = md.x[n1], cy = md.y[n1], inB = b1, total = 0, walked = L1, steps = 0, run = 0, maxRun = 0;
+      const visited = [s0, t1];
+      while (steps++ < 240 && walked < 1500) {
+        let pick = -1, pickD = 0;
+        for (let e = md.off[cur]; e < md.off[cur + 1]; e++) {
+          const t = md.to[e], tn = t >> 1;
+          if (Math.hypot(md.x[tn] - cx, md.y[tn] - cy) < 0.5) continue;
+          const dl = norm(bearing(cx, cy, md.x[tn], md.y[tn]) - inB);
+          if (Math.abs(dl) > 150) continue; // turning back
+          if (pick < 0 || dl * dir > pickD * dir) { pick = t; pickD = dl; }
+        }
+        if (pick < 0 || Math.abs(pickD) > 50 || pickD * dir < -8 || !backOk(cur, pick)) break; // a dead end, a sharp corner, the wrong way, two-way
+        const tn = pick >> 1, L = Math.hypot(md.x[tn] - cx, md.y[tn] - cy);
+        total += pickD; walked += L;
+        if (Math.abs(pickD) < 1.5) { run += L; maxRun = Math.max(maxRun, run); } else run = 0;
+        if (walked > 100 && Math.abs(total) < (walked / 1500) * 360 * 0.6) break; // not turning enough to close a ring
+        inB = bearing(cx, cy, md.x[tn], md.y[tn]); cx = md.x[tn]; cy = md.y[tn]; cur = pick;
+        if (cur === s0) {
+          total += norm(b1 - inB); // and on round into the first piece again
+          if (walked >= 60 && Math.abs(Math.abs(total) - 360) < 60 && total * dir > 0 && maxRun < walked * 0.3) { found = { dir }; for (const v of visited) C.set(v, found); break outer; }
+          break;
+        }
+        visited.push(cur);
+      }
+    }
+  }
+  if (!C.has(s0)) C.set(s0, found);
+  return found;
+}
+
 export function buildRoute(md, router, states, dest) {
   const n = states.length;
   const nodes = states.map((s) => s >> 1);
@@ -76,14 +121,42 @@ export function buildRoute(md, router, states, dest) {
   // - Turn lanes, slip lanes and roads that rejoin ours are not real choices: ignored.
   // - Staying on the straightest road is never announced, even when it bends (no "bear right" for a curve).
   // - "Keep left/right" only where the road truly splits (freeway splits, or a fork where we take the less obvious branch).
+  // Which way the route heads between two distances from node i (2.13.6). Kept on the route: close to its start or end
+  // the stretch is cut short, and when nothing is left, the piece of road right there counts. (Before, a turn just
+  // before the destination measured "after the turn" from the route's end point to itself: a random left or right.)
+  const routeBearing = (i, offA, offB) => {
+    const total = cumD[n - 1], dA = Math.max(0, Math.min(total, cumD[i] + offA)), dB = Math.max(0, Math.min(total, cumD[i] + offB));
+    if (Math.abs(dB - dA) >= 2) { const a = pointAlong(i, dA - cumD[i]), b = pointAlong(i, dB - cumD[i]); return bearing(a[0], a[1], b[0], b[1]); }
+    const fwd = offB > 0; // the piece of road at that end of the stretch
+    let j = fwd ? Math.min(n - 2, i) : Math.max(0, i - 1);
+    if (fwd) { while (j < n - 2 && cumD[j + 1] <= dA) j++; while (j > 0 && cumD[j + 1] - cumD[j] < 0.5) j--; }
+    else { while (j > 0 && cumD[j] >= dB) j--; while (j < n - 2 && cumD[j + 1] - cumD[j] < 0.5) j++; }
+    return bearing(xs[j], ys[j], xs[j + 1], ys[j + 1]);
+  };
   const maneuvers = [];
+  // decision points: where the route could go more than one way
+  const isDec = (i) => md.off[states[i] + 1] - md.off[states[i]] >= 2;
+  const decs = []; for (let i = 1; i < n - 1; i++) if (isDec(i)) decs.push(i);
+  let dq = 0;
+  const from = dest && dest.startFrom; // leaving a yard (2.13.7): the route starts at its gate, coming from inside the yard
+  if (from && n > 2) { // out of the gate: left or right onto the road is always a choice (each way along it is its own state)
+    const delta = norm(routeBearing(0, 15, 60) - bearing(from.x, from.y, xs[0], ys[0]));
+    if (Math.abs(delta) >= 30) maneuvers.push({ i: 0, d: 0, type: Math.abs(delta) > 150 ? 'uturn' : 'turn', mod: delta > 0 ? 'right' : 'left', x: Math.round(xs[0]), y: Math.round(ys[0]), angle: Math.round(delta), gate: true });
+  }
   for (let i = 1; i < n - 1; i++) {
     const s = states[i];
     if (md.off[s + 1] - md.off[s] < 2) continue;
-    const a0 = pointAlong(i, -70), a1 = pointAlong(i, -5);
-    const b0 = pointAlong(i, 45), b1 = pointAlong(i, 110);
-    const bin = bearing(a0[0], a0[1], a1[0], a1[1]);
-    const delta = norm(bearing(b0[0], b0[1], b1[0], b1[1]) - bin);
+    while (dq < decs.length && decs[dq] <= i) dq++;
+    const gapN = dq < decs.length ? cumD[decs[dq]] - cumD[i] : Infinity, gapP = dq >= 2 ? cumD[i] - cumD[decs[dq - 2]] : Infinity;
+    // how much the route turns here: from 70..5 m before to 45..110 m after. When the next (or last) junction is closer
+    // than that (2.13.5: a right then a left 35 m apart), the same measured only up to it; the sharper of the two counts,
+    // so a turn in a big junction measures the same as before, and two quick turns no longer cancel each other out
+    const turnAt = (i0, i1, o0, o1) => { const bin = routeBearing(i, -i0, -i1); return { bin, delta: norm(routeBearing(i, o0, o1) - bin) }; };
+    let { bin, delta } = turnAt(70, 5, 45, 110);
+    if (gapN < 113 || gapP < 73) {
+      const o1 = Math.max(12, Math.min(110, gapN - 3)), o0 = Math.min(45, Math.max(3, o1 * 0.3)), i0 = Math.max(12, Math.min(70, gapP - 3)), i1 = Math.min(5, i0 * 0.3);
+      const sh = turnAt(i0, i1, o0, o1); if (Math.abs(sh.delta) > Math.abs(delta) + 10) ({ bin, delta } = sh);
+    }
     const ours120 = pointAlong(i, 120), ours250 = pointAlong(i, 250), ours420 = pointAlong(i, 420);
     const vNext = speed[Math.min(n - 1, i + 2)];
     const alts = [];
@@ -117,8 +190,11 @@ export function buildRoute(md, router, states, dest) {
     else if (weAreStraightest) {
       // staying on the main road. Only a true freeway split (both branches fast, clearly separating) is announced.
       const split = alts.find((a) => Math.abs(a.angle - delta) < 35 && a.speed >= 20 && vin >= 20 && a.sep > 60);
-      if (!split) continue;
-      type = 'keep'; mod = split.angle > delta ? 'left' : 'right';
+      // a fork (2.13.5): another branch that's about as straight as ours and goes its own way, at any speed
+      // (only where our own way bends too: staying straight past an exit ramp or a side road is not a fork)
+      const fork = split || (ad >= 8 && alts.find((a) => Math.abs(Math.abs(a.angle) - ad) < 20 && Math.abs(a.angle - delta) >= 12 && a.sep > 60 && (vin < 20 || a.speed >= 20)));
+      if (!fork) continue;
+      type = 'keep'; mod = fork.angle > delta ? 'left' : 'right';
     } else {
       // we leave the straightest road at a shallow angle: exit, ramp, fork or slight turn
       if (vin >= 22 && vout < vin - 4) { type = 'exit'; mod = side; }
@@ -137,17 +213,86 @@ export function buildRoute(md, router, states, dest) {
   if (md.rb && md.rb.size) for (let i = 0; i < n - 1; i++) {
     const v = md.rb.get(`${nodes[i]}_${nodes[i + 1]}`); if (!v) continue;
     let L = 0; for (let k = 3; k < v.length; k += 2) L += Math.hypot(v[k] - v[k - 2], v[k + 1] - v[k - 1]);
-    const a0 = pointAlong(i, -40), a1 = pointAlong(i, -3), b0 = pointAlong(i + 1, 3), b1 = pointAlong(i + 1, 40);
-    const delta = norm(bearing(b0[0], b0[1], b1[0], b1[1]) - bearing(a0[0], a0[1], a1[0], a1[1]));
+    const delta = norm(routeBearing(i + 1, 3, 40) - routeBearing(i, -40, -3));
+    let turn = 0; for (let k = 5; k < v.length; k += 2) turn += norm(bearing(v[k - 2], v[k - 1], v[k], v[k + 1]) - bearing(v[k - 4], v[k - 3], v[k - 2], v[k - 1]));
     for (let q = maneuvers.length - 1; q >= 0; q--) if (maneuvers[q].d >= cumD[i] - 30 && maneuvers[q].d <= cumD[i + 1] + 30) maneuvers.splice(q, 1);
-    maneuvers.push({ i, d: cumD[i], type: 'roundabout', mod: Math.abs(delta) < 25 ? '' : delta > 0 ? 'right' : 'left', exitNo: v[0] || 0, len: Math.round(L), x: Math.round(xs[i]), y: Math.round(ys[i]), angle: Math.round(delta), rb: 1 });
+    maneuvers.push({ i, d: cumD[i], type: 'roundabout', mod: Math.abs(delta) < 25 ? '' : delta > 0 ? 'right' : 'left', exitNo: v[0] || 0, len: Math.round(L), x: Math.round(xs[i]), y: Math.round(ys[i]), angle: Math.round(delta), rb: 1, cw: turn > 0 });
+  }
+  // roundabouts built from separate road pieces (2.13.5): ETS2's big roundabouts are a ring of roads joined by junction
+  // pieces, so no single piece holds the loop and the map data has no roundabout for them. Found here from the road
+  // network itself: a short one-way ring that turns smoothly one way all round. Same prompt as above: "take the 2nd exit".
+  {
+    const onRing = (i) => !!ringAt(md, states[i]);
+    for (let i = 1; i < n - 2; i++) {
+      if (!onRing(i) || onRing(i - 1)) continue;
+      let j = i; while (j + 1 < n - 1 && onRing(j + 1)) j++;
+      if (j === i) continue;
+      const L = cumD[j] - cumD[i];
+      if (maneuvers.some((m) => m.rb && m.d >= cumD[i] - 30 && m.d <= cumD[j] + 30)) { i = j; continue; } // the map data has it
+      const ring = ringAt(md, states[i]);
+      // exits passed on the way round, then yours: junctions where a road leaves the ring to the outside (close ones count once)
+      let exitNo = 1, lastExitD = -Infinity;
+      for (let k = i + 1; k < j; k++) { // not where you joined: the way out there is behind you
+        const kk = states[k];
+        const inB = bearing(xs[k - 1], ys[k - 1], xs[k], ys[k]), ringOut = norm(bearing(xs[k], ys[k], xs[k + 1], ys[k + 1]) - inB);
+        let leaves = false;
+        for (let e = md.off[kk]; e < md.off[kk + 1]; e++) {
+          const t = md.to[e]; if (t === states[k + 1]) continue;
+          const tn = t >> 1; if (Math.hypot(md.x[tn] - xs[k], md.y[tn] - ys[k]) < 1) continue;
+          const dl = norm(bearing(xs[k], ys[k], md.x[tn], md.y[tn]) - inB);
+          if (Math.abs(dl) < 150 && (dl - ringOut) * -ring.dir > 10) leaves = true; // to the outside of the ring
+        }
+        if (leaves && cumD[k] - lastExitD > 15) { exitNo++; lastExitD = cumD[k]; }
+      }
+      const delta = norm(routeBearing(j, 3, 40) - routeBearing(i, -40, -3));
+      for (let q = maneuvers.length - 1; q >= 0; q--) if (maneuvers[q].d >= cumD[i] - 30 && maneuvers[q].d <= cumD[j] + 30) maneuvers.splice(q, 1);
+      maneuvers.push({ i, d: cumD[i], type: 'roundabout', mod: Math.abs(delta) < 25 ? '' : delta > 0 ? 'right' : 'left', exitNo, len: Math.round(L), x: Math.round(xs[i]), y: Math.round(ys[i]), angle: Math.round(delta), rb: 1, ring: 1, cw: ring.dir > 0 });
+      i = j;
+    }
+  }
+  // A piece of road that is much longer than the straight line across it goes round something (2.13.6): a roundabout in
+  // one piece that the map data doesn't know as one, a loop ramp. It's drawn as an arc of the right length leaving the
+  // way you come in (before: a curve straight across the middle, so a 3rd exit looked like "go left"). Where the
+  // junction has 3 or more ways out and one of them goes most of the way round, it's a roundabout: the exit number is
+  // how many ways out are shorter than yours, plus one.
+  const arcs = new Map();
+  for (let i = 1; i < n - 1; i++) {
+    const L = cumD[i + 1] - cumD[i], c = Math.hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]);
+    if (L < 10 || L > 900 || c < 1) continue;
+    if (L < c * 1.25 && md.off[states[i] + 1] - md.off[states[i]] < 3) continue; // fairly straight, and not a junction of 3+ ways
+    const dl = Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]); if (dl < 0.5) continue;
+    const dx = (xs[i] - xs[i - 1]) / dl, dy = (ys[i] - ys[i - 1]) / dl;
+    const known = md.rb && md.rb.get(`${nodes[i]}_${nodes[i + 1]}`);
+    // the ways out from here
+    const st = states[i], opts = [];
+    for (let e = md.off[st]; e < md.off[st + 1]; e++) { const tn = md.to[e] >> 1, ce = Math.hypot(md.x[tn] - xs[i], md.y[tn] - ys[i]); if (ce >= 1) opts.push({ L: md.dist[e], k: md.dist[e] / ce, c: ce, x: md.x[tn], y: md.y[tn] }); }
+    // (a U-turn inside an ordinary junction also goes a long way round, but comes out a few metres from where you came in)
+    const isRb = opts.length >= 3 && opts.some((o) => o.k >= 1.8 && o.c >= 15);
+    // a roundabout's direction: its ways out, from the nearest round to the farthest, step round its middle that way
+    let want = 0;
+    if (isRb) {
+      let mx = xs[i], my = ys[i]; for (const o of opts) { mx += o.x; my += o.y; } mx /= opts.length + 1; my /= opts.length + 1;
+      const ang = (x, y) => Math.atan2(y - my, x - mx), srt = [{ x: xs[i], y: ys[i], L: 0 }, ...opts].sort((p, q) => p.L - q.L);
+      let turn = 0; for (let q = 1; q < srt.length; q++) { let d = ang(srt[q].x, srt[q].y) - ang(srt[q - 1].x, srt[q - 1].y); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; turn += d; }
+      want = turn > 0 ? 1 : -1; // > 0: clockwise on the map
+    }
+    if (!isRb && L < c * 1.25) continue;
+    const arc = L >= c * 1.05 ? fitArc(xs[i], ys[i], xs[i + 1], ys[i + 1], L, dx, dy, want) : null;
+    if (!arc && !isRb) continue;
+    if (arc && !known && L >= c * 1.25) arcs.set(i, arc); // a gentle way round draws fine as it is
+    if (!isRb || maneuvers.some((m) => m.rb && m.d >= cumD[i] - 40 && m.d <= cumD[i + 1] + 40)) continue; // not one, or already a roundabout
+    const exitNo = opts.filter((o) => o.L < L - 0.5).length + 1;
+    const delta = norm(routeBearing(i + 1, 3, 40) - routeBearing(i, -40, -3));
+    for (let q = maneuvers.length - 1; q >= 0; q--) if (maneuvers[q].d >= cumD[i] - 30 && maneuvers[q].d <= cumD[i + 1] + 30) maneuvers.splice(q, 1);
+    maneuvers.push({ i, d: cumD[i], type: 'roundabout', mod: Math.abs(delta) < 25 ? '' : delta > 0 ? 'right' : 'left', exitNo, len: Math.round(L), x: Math.round(xs[i]), y: Math.round(ys[i]), angle: Math.round(delta), rb: 1, arc: 1, cw: want > 0 });
   }
   maneuvers.sort((a, b) => a.d - b.d);
   // merge maneuvers that are too close together (inside one big intersection); a roundabout always stays
   const merged = [];
   for (const m of maneuvers) {
     const last = merged[merged.length - 1];
-    if (last && m.d - last.d < 40) {
+    const opposite = last && !m.rb && !last.rb && Math.abs(m.angle) >= 30 && Math.abs(last.angle) >= 30 && Math.sign(m.angle) !== Math.sign(last.angle);
+    if (last && m.d - last.d < 40 && !opposite) {
       if (m.rb || (!last.rb && Math.abs(m.angle) > Math.abs(last.angle))) merged[merged.length - 1] = m;
       continue;
     }
@@ -227,7 +372,7 @@ export function buildRoute(md, router, states, dest) {
 
   const coords = [];
   for (let i = 0; i < n; i++) coords.push(Math.round(xs[i] * 2) / 2, Math.round(ys[i] * 2) / 2);
-  const draw = smoothLine(md, nodes, xs, ys);
+  const draw = smoothLine(md, nodes, xs, ys, arcs);
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     dest, nodes, xs, ys, cumD, cumT, speed, maneuvers: merged, coords, draw, road0,
@@ -248,10 +393,13 @@ export function arrivalSide(route, place) {
   else if (place && Number.isFinite(place.x) && Number.isFinite(place.y)) { px = place.x; py = place.y; }
   else return '';
   const far = Math.hypot(px - xs[e], py - ys[e]); if (far < 8 || far > 1500) return '';
-  let a = e; while (a > 0 && cumD[e] - cumD[a] < 30) a--;
-  if (cumD[e] - cumD[a] < 5) return '';
-  const delta = norm(bearing(xs[e], ys[e], px, py) - bearing(xs[a], ys[a], xs[e], ys[e]));
-  if (Math.abs(delta) < 25 || Math.abs(delta) > 160) return '';
+  // the road you come along (2.13.6): measured before the last 30 m, which can already curve into the place
+  let b = e; while (b > 0 && cumD[e] - cumD[b] < 30) b--;
+  let a = b; while (a > 0 && cumD[b] - cumD[a] < 50) a--;
+  if (cumD[b] - cumD[a] < 5) { b = e; a = e; while (a > 0 && cumD[e] - cumD[a] < 30) a--; }
+  if (cumD[b] - cumD[a] < 5) return '';
+  const delta = norm(bearing(xs[b], ys[b], px, py) - bearing(xs[a], ys[a], xs[b], ys[b]));
+  if (Math.abs(delta) < 20 || Math.abs(delta) > 160) return '';
   return delta > 0 ? 'right' : 'left';
 }
 
@@ -341,13 +489,38 @@ export function trackProgress(route, x, y) {
 // The route line as drawn: the road's real curves between nodes. With node directions (maps from 2.6 on)
 // each piece is the same Hermite curve the game uses for its roads; otherwise a Catmull-Rom curve through the nodes.
 // Returns { c: [x, y, ...], s: [segment index, ...], t: [0..1 along that segment, ...] }, thinned to ~0.4 m accuracy.
-export function smoothLine(md, nodes, xs, ys) {
+// A circular arc from A to B that is L long and leaves A heading (dx, dy) (2.13.6). Returns { cx, cy, r, a0, sw } (sw > 0:
+// clockwise on the map) or null when no such arc fits.
+export function fitArc(ax, ay, bx, by, L, dx, dy, want = 0) {
+  const c = Math.hypot(bx - ax, by - ay); if (c < 1 || L <= c * 1.05) return null;
+  const k = c / L; let lo = 1e-6, hi = 2 * Math.PI - 1e-6;
+  for (let it = 0; it < 60; it++) { const mid = (lo + hi) / 2; if (2 * Math.sin(mid / 2) / mid > k) lo = mid; else hi = mid; }
+  const th = (lo + hi) / 2, r = L / th, mx = (ax + bx) / 2, my = (ay + by) / 2, ux = -(by - ay) / c, uy = (bx - ax) / c, h = r * Math.cos(th / 2);
+  let best = null;
+  for (const sd of [1, -1]) {
+    const cx = mx + sd * h * ux, cy = my + sd * h * uy, a0 = Math.atan2(ay - cy, ax - cx);
+    for (const sw of [th, -th]) {
+      if (want && Math.sign(sw) !== want) continue; // the way round is known (a roundabout's direction)
+      if (Math.hypot(cx + r * Math.cos(a0 + sw) - bx, cy + r * Math.sin(a0 + sw) - by) > Math.max(1, c * 0.02)) continue;
+      const g = Math.sign(sw), dot = -Math.sin(a0) * g * dx + Math.cos(a0) * g * dy;
+      if (!best || dot > best.dot) best = { cx, cy, r, a0, sw, dot };
+    }
+  }
+  return best && (want || best.dot > 0.3) ? best : null;
+}
+export function smoothLine(md, nodes, xs, ys, arcs = null) {
   const n = xs.length, c = [], sg = [], tt = [];
   const push = (x, y, i, t) => { c.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10); sg.push(i); tt.push(Math.round(t * 1000) / 1000); };
   for (let i = 0; i < n - 1; i++) {
     const ax = xs[i], ay = ys[i], bx = xs[i + 1], by = ys[i + 1], L = Math.hypot(bx - ax, by - ay);
     if (i === 0) push(ax, ay, 0, 0);
     if (L < 1) { push(bx, by, i, 1); continue; }
+    const arc = arcs && arcs.get(i);
+    if (arc) { // round the ring (2.13.6)
+      const steps = Math.min(120, Math.max(4, Math.ceil(Math.abs(arc.sw) * arc.r / 3)));
+      for (let k = 1; k < steps; k++) { const t = k / steps; push(arc.cx + arc.r * Math.cos(arc.a0 + arc.sw * t), arc.cy + arc.r * Math.sin(arc.a0 + arc.sw * t), i, t); }
+      push(bx, by, i, 1); continue;
+    }
     const rb = md.rb && md.rb.size ? md.rb.get(`${nodes[i]}_${nodes[i + 1]}`) : null;
     if (rb && Math.hypot(rb[1] - ax, rb[2] - ay) < 6 && Math.hypot(rb[rb.length - 2] - bx, rb[rb.length - 1] - by) < 6) { // round the ring, not across it
       let tot = 0; for (let k = 3; k < rb.length; k += 2) tot += Math.hypot(rb[k] - rb[k - 2], rb[k + 1] - rb[k - 1]);

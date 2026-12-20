@@ -184,9 +184,11 @@ function say(text, priority = false, here = false, prompt = false) {
   // (2.13.2): two different turns can both be "Turn right" a few seconds apart, and the second must still be said.
   if (!prompt && now - (S.saidAt.get(text) || 0) < 60000) return;
   S.saidAt.set(text, now); if (S.saidAt.size > 60) S.saidAt.clear();
-  if (priority) speechSynthesis.cancel();
+  // a priority message cuts off what's being said, but never a turn prompt (2.13.5): that one finishes first
+  if (priority && !(S.promptUntil && now < S.promptUntil)) speechSynthesis.cancel();
   if (window.I18N) text = I18N.tr(text); // spoken in your language
   const u = new SpeechSynthesisUtterance(text); const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = voiceLang() === 'en' ? 'en-US' : voiceLang();
+  if (prompt) { S.promptUntil = now + 1500 + text.length * 90; u.onend = () => { S.promptUntil = 0; }; }
   speechSynthesis.speak(u);
 }
 // a button box / wheel / keyboard press assigned in Settings → Features → Controls
@@ -215,17 +217,20 @@ function laneHint(str) {
   return c === 1 ? 'the middle lane' : 'the middle lanes';
 }
 // Spoken prompts are remembered per turn (by its place on the map) while it's ahead, so a rebuilt route doesn't repeat
-// them. 2.13.2: forgotten a few minutes after you've passed the turn, and for a new destination, so the same junction or
-// roundabout is announced again next time (before, a turn announced once stayed silent until the app was reloaded).
-const VOICE_FORGET_MS = 180000;
+// them. Forgotten 20 s after the turn stops being the next one (2.13.5; was 3 minutes), and for a new destination, so
+// coming back to the same junction (rerouted round the block, back out of a yard) announces it again.
+const VOICE_FORGET_MS = 20000;
 const turnKey = (m) => `${m.type}:${Math.round(m.x / 25)},${Math.round(m.y / 25)}`;
 function voiceStage(key, now) {
   S.spokenSeen = S.spokenSeen || new Map(); S.spokenAt = S.spokenAt || new Map();
-  S.spokenSeen.set(key, now);
-  if (!S.spokenSweep || now - S.spokenSweep > 15000) {
+  // forget first, then note this turn as seen now (the other way round, a turn coming up again was never forgotten)
+  const last = S.spokenSeen.get(key);
+  if (last != null && now - last > VOICE_FORGET_MS) { S.spokenSeen.delete(key); S.spoken.delete(key); S.spokenAt.delete(key); }
+  if (!S.spokenSweep || now - S.spokenSweep > 4000) {
     S.spokenSweep = now;
     for (const [k, t] of S.spokenSeen) if (now - t > VOICE_FORGET_MS) { S.spokenSeen.delete(k); S.spoken.delete(k); S.spokenAt.delete(k); }
   }
+  S.spokenSeen.set(key, now);
   return S.spoken.get(key) || 0;
 }
 function voiceSaid(key, stage, now) { S.spoken.set(key, stage); S.spokenAt.set(key, now); }
@@ -238,25 +243,29 @@ function ringExit(n) {
   }
   return null;
 }
-const NOW_TYPES = new Set(['turn', 'exit', 'ramp', 'keep', 'uturn', 'roundabout']);
+const NOW_TYPES = new Set(['turn', 'exit', 'ramp', 'keep', 'uturn', 'roundabout', 'straight']);
 function voiceTick() {
   const n = S.nav;
   if (!n || !n.next || n.arrived || !S.t || !P().turnNav || hookWaiting()) return;
+  if (n.inYard) return; // in a company yard (2.13.6): directions start once you've driven out, like the game's own GPS
   const now = Date.now(), v = Math.max(S.t.speed, 8);
   const lc = (t) => t.replace(/^./, (c) => c.toLowerCase());
   const speak = (text) => say(text, false, false, true);
-  // leaving a roundabout: "Exit the roundabout" as your exit comes up (not for the 1st exit or a tiny ring: that's straight away)
+  // leaving a roundabout: "Exit the roundabout" as your exit comes up (not for the 1st exit or a tiny ring: that's straight
+  // away). 2.13.6: about 6 seconds before the exit (was 3, often only said as you were already turning off)
   const ring = ringExit(n);
   if (ring && ring.m.exitNo !== 1 && ring.m.len >= 40) {
     const rk = 'ring:' + turnKey(ring.m);
-    if (voiceStage(rk, now) < 1 && ring.left > 0 && ring.left <= Math.max(v * 3, 20)) {
+    if (voiceStage(rk, now) < 1 && ring.left > 0 && ring.left <= Math.max(v * 6, 45) && ring.left < ring.m.len - 15) {
       const road = ring.m.road ? sayRoad(ring.m.road) + (ring.m.roadDir && SET.roadDir !== false ? ` ${ring.m.roadDir}` : '') : '';
       speak(`Exit the roundabout${road ? ` onto ${road}` : ''}`); voiceSaid(rk, 1, now);
     }
   }
   const m = n.next, d = m.dist, key = turnKey(m), stage = voiceStage(key, now);
-  const farD = v > 20 ? 1609 : 400, nearD = Math.max(v * 9, 90);
-  const lh = laneHint(lanesNow(m)), then = (n.then ? `, then ${lc(maneuverText(n.then, n.label, true))}` : '') + (lh ? `, use ${lh}` : '');
+  const farD = v > 20 ? 1609 : 400, nearD = Math.max(v * 9, 90); // nearD: the destination heads-up
+  // a roundabout's 3rd exit or later: the inside lane (2.13.6), the left one where traffic goes round anticlockwise,
+  // the right one on clockwise (UK) roundabouts
+  const lh = m.type === 'roundabout' && m.exitNo >= 3 && SET.laneVoice !== false ? (m.cw ? 'the right lane' : 'the left lane') : laneHint(lanesNow(m)), then = (n.then ? `, then ${lc(maneuverText(n.then, n.label, true))}` : '') + (lh ? `, use ${lh}` : '');
   if (m.type === 'arrive' || m.type === 'stop') {
     // which side it's on (2.13.2): "Your destination is on the right", also as a heads-up further out
     const what = m.type === 'stop' ? `Your stop, ${m.label}, is ahead` : m.side === 'right' || m.side === 'left' ? `Your destination is on the ${m.side}` : 'Your destination is ahead';
@@ -266,12 +275,14 @@ function voiceTick() {
   }
   // right after a turn, when the next one is far away: "Continue on I 70 for 12 miles" (Apple Maps style)
   if (stage < 0.5 && d > farD * 1.6) { const r = n.onRoad ? ` on ${sayRoad(n.onRoad)}` : ''; speak(`Continue${r} for ${spokenDist(d)}`); voiceSaid(key, 0.5, now); return; }
-  if (stage < 1 && d <= farD && d > nearD + v * 6) { speak(`In ${spokenDist(d)}, ${lc(maneuverText(m, n.label, true))}${lh ? `, use ${lh}` : ''}`); voiceSaid(key, 1, now); }
-  else if (stage < 2 && d <= nearD) { speak(`${maneuverText(m, n.label, true)}${then}`); voiceSaid(key, 2, now); }
-  // 2.13.2: when the turn was announced well before it (you slowed down a lot since), say it once more just before it,
-  // while there are still a few seconds to act
-  else if (stage === 2 && !m.held && NOW_TYPES.has(m.type) && d >= v * 2.5 && d <= Math.max(v * 3.5, 35) && now - (S.spokenAt.get(key) || now) >= 9000) {
-    speak(maneuverText(m, n.label, true)); voiceSaid(key, 3, now);
+  // Every turn (2.13.5): a heads-up far out, "In <distance>, turn right" about 10 s before it, and "Turn right" at the
+  // turn itself (3-4 s before). A turn that comes up quickly after the last one still gets the one at the turn.
+  const atD = Math.max(v * 3.5, 30), prepD = Math.max(v * 10, 110);
+  if (m.held) return;
+  if (stage < 1 && d <= farD && d > prepD + v * 6) { speak(`In ${spokenDist(d)}, ${lc(maneuverText(m, n.label, true))}${lh ? `, use ${lh}` : ''}`); voiceSaid(key, 1, now); }
+  else if (stage < 2 && d <= prepD && d > atD + v * 3) { speak(`In ${spokenDist(d)}, ${lc(maneuverText(m, n.label, true))}${then}`); voiceSaid(key, 2, now); }
+  else if (stage < 3 && d <= atD && NOW_TYPES.has(m.type) && (stage < 2 || now - (S.spokenAt.get(key) || 0) >= 2500)) {
+    speak(stage < 2 ? `${maneuverText(m, n.label, true)}${then}` : maneuverText(m, n.label, true)); voiceSaid(key, 3, now);
   }
 }
 
@@ -309,7 +320,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.13.4';
+const PAGE_VER = '2.13.7';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -360,7 +371,7 @@ function onRoute(r) {
   const isNew = !S.route || S.route.label !== r.label;
   if (isNew) { S.spoken.clear(); if (S.spokenSeen) S.spokenSeen.clear(); if (S.spokenAt) S.spokenAt.clear(); }
   S.route = route;
-  if (isNew && S.started) { setTimeout(() => say(`${r.source === 'game' ? 'Following your in-game route to' : 'Route found to'} ${r.label}${S.nav ? ', ' + spokenDist(S.nav.remainD) : ''}`, true), 400); S.follow = true; S.overview = false; }
+  if (isNew && S.started && !(S.nav && S.nav.inYard)) { setTimeout(() => say(`${r.source === 'game' ? 'Following your in-game route to' : 'Route found to'} ${r.label}${S.nav ? ', ' + spokenDist(S.nav.remainD) : ''}`, true), 400); S.follow = true; S.overview = false; }
   if (S.sheet) renderSheet();
   S.dirty = true;
 }

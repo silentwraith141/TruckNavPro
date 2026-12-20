@@ -1,12 +1,51 @@
 Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulator and Euro Truck Simulator 2, built from **your own game map** and shown on an iPad, tablet, phone or a second window on your PC.
 
 ## Install
-1. Download **TruckNavPro-2.13.4.zip** below (under Assets) and extract it.
+1. Download **Source code (zip)** below (under Assets) and extract it.
 2. Run **TruckNav Pro Setup.bat** and click **Install**. It installs the tools it needs, unpacks your game map and adds the game plugins.
 3. On your iPad, open Safari, go to the address Setup shows, and tap **Start Navigation**.
 
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
+
+## New in 2.13.7
+Your maps stay as they are (no map refresh needed).
+- **The yard is where the yard is.** A yard used to be a box around the company's whole map piece, square to the map,
+  so a yard at an angle took in the street in front and the lots next door: it "started" before you'd pulled in and
+  "ended" after you'd left. It's now the yard's own outline, around its driveways, gate and delivery spots. The quiet
+  rule, the yard zoom and finding the trailer all use it, and the yard zoom lets go as soon as you're back out.
+- **Leaving a yard: the route starts at the gate.** The line on the map starts at the yard's gate and shows which way to
+  turn onto the road, with "Turn left/right" on the turn card, also when routes through company yards are switched off.
+
+## New in 2.13.6
+Your maps stay as they are (no map refresh needed).
+- **Right and left near your destination.** A turn shortly before the destination (or just after the start) could be
+  announced the wrong way round, or as a U-turn: the direction after the turn was measured past the end of the route.
+- **The route line goes round roundabouts.** Roundabouts in one piece that the map data didn't recognise were drawn
+  straight across the middle (a 3rd exit looked like "turn left") and announced as an ordinary turn. They're now found
+  from the junction's ways out: drawn round the ring, and announced as "At the roundabout, take the 3rd exit".
+- **"Exit the roundabout" comes sooner:** about 6 seconds before your exit instead of 3.
+- **Lanes on roundabouts:** for the 3rd exit or later you're told to use the inside lane: the left lane on
+  anticlockwise roundabouts, the right lane on clockwise (UK) ones.
+- **Quiet in company yards.** Inside a yard there are no spoken directions and no rerouting; they start once you've
+  driven out, like the game's own GPS. Pop-ups, the yard view and "You have arrived" still work.
+- "Your destination is on the left/right" is worked out from the road before you turn in, so it's no longer thrown by
+  the last bend into the place.
+
+## New in 2.13.5
+Your maps stay as they are (no map refresh needed).
+- **ETS2's big roundabouts are roundabouts.** Roundabouts built from separate road pieces (most big ones in ETS2) weren't
+  recognised, so you got a muddle of "turn left, turn right", or nothing. They're now found from the road layout itself:
+  "At the roundabout, take the 3rd exit", and "Exit the roundabout" as your exit comes up. Clockwise (UK) ones too.
+- **Every turn is announced at the turn.** Each turn now gets a heads-up, "In a quarter mile, turn right" about 10
+  seconds before, and "Turn right" right at it.
+- **Turns that were missed:** forks (the road splits into two branches) now say "keep left" or "keep right" on any road;
+  two turns close together (right, then left 35 m on) are both announced instead of cancelling each other out.
+- **A junction you come back to is announced again** (rerouted round the block, back out of a yard): before, it stayed
+  silent for a few minutes after you'd been told once.
+- "Route updated" no longer cuts off a direction that's being spoken.
+- Downloads: each release is now just **Source code (zip)**. "Tell me about updates" offers it, and Setup's Update
+  installs from it.
 
 ## New in 2.13.4
 Your maps stay as they are (no map refresh needed).

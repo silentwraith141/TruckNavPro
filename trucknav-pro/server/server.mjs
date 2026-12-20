@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { MapData } from './mapdata.mjs';
 import { Router } from './router.mjs';
 import { buildRoute, trackProgress, spliceEnds, arrivalSide } from './nav.mjs';
-import { yardAt, yardPath } from './yard.mjs';
+import { yardAt, yardPath, yardOutside, yardBox, gateInside } from './yard.mjs';
 import { mapSample } from './mapsample.mjs';
 import { decodeItems, buildGameRoute, labelForPoint } from './gameroute.mjs';
 import { createHitch, frontTrailer, updateHitch, dismissHitch } from './hitch.mjs';
@@ -50,7 +50,10 @@ async function checkUpdate(force) {
     const r = await getJson(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`);
     const latest = String(r.tag_name || '').replace(/^v/, '');
     const asset = (r.assets || []).find((a) => /\.zip$/i.test(a.name));
-    v = { current: APP_VERSION, latest, newer: !!latest && newerThan(latest, APP_VERSION), url: r.html_url, zip: asset ? asset.browser_download_url : null, title: r.name || '' };
+    // a zip attached to the release, else GitHub's own "Source code (zip)" of that release (2.13.5): the repository is the
+    // whole app, and Setup's Update takes that zip as it is
+    const src = r.tag_name ? `https://github.com/${UPDATE_REPO}/archive/refs/tags/${encodeURIComponent(r.tag_name)}.zip` : null;
+    v = { current: APP_VERSION, latest, newer: !!latest && newerThan(latest, APP_VERSION), url: r.html_url, zip: asset ? asset.browser_download_url : src, title: r.name || '' };
   } catch (e) { v = { current: APP_VERSION, error: e.message }; }
   updateCache = { at: Date.now(), v };
   if (v.newer) log(`update available: ${v.latest} (you have ${APP_VERSION})`);
@@ -335,11 +338,13 @@ function resolveTarget(md, t) {
 // Plans truck -> stops... -> target. Returns {route} or {error}.
 function planChain(md, router, targets, mode) {
   let starts = router.startStates(tele.x, tele.y, tele.hx, tele.hy);
-  { // in a company yard: leave by its gate (the yard's driveways lead there, added by addYards)
-    const c = truckYard(md);
+  let fromYard = null;
+  { // in a company yard: leave by its gate (the yard's driveways lead there, added by addYards). 2.13.7: also with routes
+    // through yards switched off, so the line starts at the gate and shows which way to turn as you pull out
+    const c = truckYard(md, true);
     if (c && c.node != null && Math.hypot(md.x[c.node] - tele.x, md.y[c.node] - tele.y) > 25) {
       const g = [0, 1].map((d) => c.node * 2 + d).filter((s) => md.off[s] !== md.off[s + 1]).map((s) => [s, 0]);
-      if (g.length) starts = g;
+      if (g.length) { starts = g; fromYard = gateInside(c, md); }
     }
   }
   if (!starts.length) return { error: 'Could not find your road on the map' };
@@ -359,7 +364,7 @@ function planChain(md, router, targets, mode) {
     starts = [[found.states[found.states.length - 1], 0]];
   }
   if (all.length < 2) return { error: 'You are already there' };
-  const route = buildRoute(md, router, all, { label: legs[legs.length - 1].label });
+  const route = buildRoute(md, router, all, { label: legs[legs.length - 1].label, startFrom: fromYard });
   // stop markers between legs
   for (const lg of legs.slice(0, -1)) {
     const i = lg.end;
@@ -405,7 +410,24 @@ function setDestination(target, source) {
 let yardsOn = true;
 // the yard the truck is in (inside it and slow, so driving past a yard on the road doesn't count)
 // in a company yard: slow, inside its area, and not on a road (2.12.14: stopped on the street next to a yard doesn't count)
-const truckYard = (md) => { if (!yardsOn || Math.abs(tele.speed) >= 10) return null; const c = yardAt(md, tele.x, tele.y, 20); if (!c) return null; const m = getMap(tele.game); if (!md._compNodes) md._compNodes = new Set(md.places.companies.map((q) => q.node).filter((n) => n != null)); return m && m.router && m.router.roadUnder(tele.x, tele.y, 0, 0, 10, md._compNodes) ? null : c; }; // the way into a yard isn't a street
+const truckYard = (md, any = false) => { if ((!yardsOn && !any) || Math.abs(tele.speed) >= 10) return null; const c = yardAt(md, tele.x, tele.y, 5); if (!c) return null; const m = getMap(tele.game); if (!md._compNodes) md._compNodes = new Set(md.places.companies.map((q) => q.node).filter((n) => n != null)); return m && m.router && m.router.roadUnder(tele.x, tele.y, 0, 0, 10, md._compNodes) ? null : c; }; // the way into a yard isn't a street
+// In a company yard (2.13.6): no spoken directions and no rerouting until you've driven out, like the game's own GPS.
+// Inside a yard's area and not on a road (stopped on the street next to a yard doesn't count); once in, you're out again
+// when you're 10 m clear of it. Works whether or not routes through yards are switched on.
+function yardQuiet() {
+  const m = getMap(tele.game), md = m && m.md;
+  let q = false, c = null;
+  if (md && md.places && tele.sdk) {
+    c = yardAt(md, tele.x, tele.y, yardQuiet.was ? 10 : 0);
+    if (c) {
+      if (!md._compNodes) md._compNodes = new Set(md.places.companies.map((x) => x.node).filter((x) => x != null));
+      q = !(m.router && m.router.roadUnder(tele.x, tele.y, 0, 0, 10, md._compNodes));
+    }
+  }
+  if (q !== !!yardQuiet.was) log(q ? `in a company yard (${c && c.n}): directions wait until you've left it` : 'left the yard: directions on');
+  yardQuiet.was = q;
+  return q;
+}
 // the arrival prompt knows which side of the road the destination is on (2.13.2)
 function markArrival(route) {
   try {
@@ -522,17 +544,17 @@ function yardInfo() {
   const kind = pick.done ? 'drop' : 'pickup';
   const c = m.md.companyByKey.get(kind === 'pickup' ? `${j.srcCompId}@${j.srcCityId}` : `${j.compId}@${j.cityId}`);
   if (!c) return null;
-  let box = c.box ? c.box.slice() : null;
+  let box = yardBox(c);
   if (!box) { // maps built before 2.11: the delivery spots and the company point, with some room
     const pts = [[c.x, c.y], ...(c.spots || []).map((sp) => [sp[0], sp[1]])];
     box = [Math.min(...pts.map((p) => p[0])) - 40, Math.min(...pts.map((p) => p[1])) - 40, Math.max(...pts.map((p) => p[0])) + 40, Math.max(...pts.map((p) => p[1])) + 40];
   }
   const fl = tele.flags && tele.flags[kind];
   if (fl && fl.exact) { box[0] = Math.min(box[0], fl.x - 15); box[1] = Math.min(box[1], fl.y - 15); box[2] = Math.max(box[2], fl.x + 15); box[3] = Math.max(box[3], fl.y + 15); }
-  const out = Math.max(box[0] - tele.x, tele.x - box[2], box[1] - tele.y, tele.y - box[3], 0); // metres outside the yard
+  const out = c.yard || c.spots ? yardOutside(c, tele.x, tele.y) : Math.max(box[0] - tele.x, tele.x - box[2], box[1] - tele.y, tele.y - box[3], 0); // metres outside the yard (2.13.7: its real outline)
   // only once you've pulled in (2.12.13): the truck inside the yard itself, not just close by; it lets go once you're
   // back out on the road
-  const inside = out < (yardInfo.was ? 60 : 3) && tele.speed < (yardInfo.was ? 16 : 13);
+  const inside = out < (yardInfo.was ? 15 : 2) && tele.speed < (yardInfo.was ? 16 : 13);
   if (inside && !yardInfo.was) { log(`pulling into the ${kind === 'pickup' ? 'pickup' : 'delivery'} yard: ${c.n}`); yardInfo.label = `${kind === 'pickup' ? 'pickup' : 'delivery'} yard: ${c.n}`; }
   if (!inside && yardInfo.was) log(`left the ${yardInfo.label || 'yard'}`);
   yardInfo.was = inside;
@@ -620,6 +642,7 @@ function tick() {
   }
   if (nav.route && tele.sdk) {
     nav.progress = trackProgress(nav.route, tele.x, tele.y); nav.progressAt = Date.now();
+    nav.inYard = yardQuiet();
     { const pr = nav.progress, rt = nav.route; // learn how long each kind of road really takes you
       if (pr && rt.speed) learner.tick({ game: tele.game, along: pr.along, routeId: rt.id, assumed: rt.speed[Math.min(rt.speed.length - 1, pr.idx + 1)], truckSpeed: tele.speed, paused: tele.paused, onRoute: pr.offset < 30 }); }
     const p = nav.progress;
@@ -641,6 +664,7 @@ function tick() {
     if (nav.arrived && Date.now() - nav.arrivedAt > 20000) clearRoute();
     // off the route (2.13.4): the distance is now measured to the road's real curve, so a tighter limit is safe and a
     // bend no longer looks like leaving the route; well clear of it, it counts twice as fast
+    else if (nav.inYard) nav.route.offCount = 0; // in a yard: reroute (if still needed) once you've left it
     else if (p && !nav.arrived && p.offset > 35 && tele.speed > 1) {
       nav.route.offCount += p.offset > 80 ? 2 : 1;
       // following the game's route: the game replans by itself, so give it time before we step in
@@ -735,6 +759,7 @@ function stateMsg() {
     nav: r ? {
       id: r.id, label: nav.label, source: nav.source, mode: nav.mode, jobRoute: nav.source === 'job' || ((nav.source === 'game' || nav.source === 'manual') && routeToJob(r)), arrived: nav.arrived, rerouted: nav.rerouted && Date.now() - nav.rerouted < 4000,
       stopReached: nav.stopReached && Date.now() - nav.stopReached.at < 6000 ? nav.stopReached.label : null,
+      inYard: !!nav.inYard,
       remainD: p ? Math.round(p.remainD) : Math.round(r.totalD), remainT: p ? Math.round(p.remainT) : Math.round(r.totalT), totalD: Math.round(r.totalD),
       remainTL: Math.round(learnedRemain(r, p)),
       hookWait: hookWaitLabel(),

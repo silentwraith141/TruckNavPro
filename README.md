@@ -19,9 +19,9 @@ Available in English, Deutsch, Français, Español, Italiano, Polski, Nederlands
 
 ## Download
 
-Get **TruckNavPro-x.y.z.zip** (the newest version) from the [Releases](../../releases/latest) page: under **Assets**, click the zip.
-Use that release zip rather than the green "Code → Download ZIP" button: the release zip is the tested package with just what
-you need to install. Then follow [Install with TruckNav Pro Setup](#2-install-with-trucknav-pro-setup).
+Get the newest version from the [Releases](../../releases/latest) page: under **Assets**, click **Source code (zip)**.
+Use the release rather than the green "Code → Download ZIP" button: the release is the tested version. Extract the zip,
+then follow [Install with TruckNav Pro Setup](#2-install-with-trucknav-pro-setup).
 
 Already installed? Download the new zip, run **TruckNav Pro Setup.bat** from it and click **Update**.
 

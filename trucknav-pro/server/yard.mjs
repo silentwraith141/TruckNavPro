@@ -2,15 +2,66 @@
 // from the gate to the drop-off, so the route goes around the buildings instead of straight through them.
 // A company's yard is { p: [x, y, ...] points, e: [a, b, ...] links, x: [gate points] } (tools/build-mapdata.mjs).
 
-// the company yard (with driveways) that (x, y) is in, or null; the smallest one when yards overlap
+// The yard's real outline (2.13.7): around its driveways, gates and delivery spots. (Before, a box around the whole
+// company piece: square to the map, so a yard at an angle took in the street in front and the lots next door, and the
+// yard "started" before you'd pulled in and "ended" after you'd left.) Inside = within the outline (plus 6 m) and close
+// to a driveway (25 m) or a delivery spot (18 m, a trailer's length).
+function hull(pts) { // convex hull, anticlockwise
+  const P = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); if (P.length < 3) return P;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const q of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = P.length - 1; i >= 0; i--) { const q = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function shape(c) {
+  if (c._ys !== undefined) return c._ys;
+  const pts = [], spots = [];
+  if (c.yard && c.yard.p) for (let k = 0; k + 1 < c.yard.p.length; k += 2) pts.push([c.yard.p[k], c.yard.p[k + 1]]);
+  for (const sp of c.spots || []) if (Number.isFinite(sp[0]) && Number.isFinite(sp[1])) { pts.push([sp[0], sp[1]]); spots.push(sp); }
+  if (pts.length < 3) return (c._ys = null);
+  const h = hull(pts); if (h.length < 3) return (c._ys = null);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of h) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return (c._ys = { h, spots, box: [x0, y0, x1, y1] });
+}
+// how far outside the hull (x, y) is (0 inside)
+function outsideHull(h, x, y) {
+  let inside = true, d = Infinity;
+  for (let i = 0; i < h.length; i++) {
+    const [ax, ay] = h[i], [bx, by] = h[(i + 1) % h.length], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
+    if (dx * (y - ay) - dy * (x - ax) < 0) inside = false; // right of an anticlockwise edge: outside
+    const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); d = Math.min(d, Math.hypot(ax + u * dx - x, ay + u * dy - y));
+  }
+  return inside ? 0 : d;
+}
+// metres outside company c's yard (0 = in it)
+export function yardOutside(c, x, y) {
+  const sh = shape(c);
+  if (!sh) { const b = c.box; return b ? Math.max(b[0] - x, x - b[2], b[1] - y, y - b[3], 0) : Infinity; } // no outline: the old box
+  const dh = Math.max(0, outsideHull(sh.h, x, y) - 6);
+  let dn = Infinity;
+  if (c.yard && c.yard.p) { const o = onDriveway(graph(c), x, y); if (o) dn = o.d - 25; }
+  for (const sp of sh.spots) dn = Math.min(dn, Math.hypot(sp[0] - x, sp[1] - y) - 18);
+  return Math.max(dh, dn === Infinity ? 0 : Math.max(0, dn));
+}
+// the outline's bounding box (for zooming the map to the yard)
+export const yardBox = (c) => { const sh = shape(c); return sh ? sh.box.slice() : c.box ? c.box.slice() : null; };
+// the company yard (with driveways) that (x, y) is in (or within pad metres of), or null; the smallest one when yards overlap
 export function yardAt(md, x, y, pad = 15) {
   let best = null, ba = Infinity;
   for (const c of md.places.companies) {
     const b = c.box; if (!c.yard || !b) continue;
-    if (x < b[0] - pad || x > b[2] + pad || y < b[1] - pad || y > b[3] + pad) continue;
+    if (x < b[0] - pad - 30 || x > b[2] + pad + 30 || y < b[1] - pad - 30 || y > b[3] + pad + 30) continue;
+    if (yardOutside(c, x, y) > pad) continue;
     const a = (b[2] - b[0]) * (b[3] - b[1]); if (a < ba) { ba = a; best = c; }
   }
   return best;
+}
+// the yard side of company c's gate that's closest to its road connection (for "which way to turn as you leave")
+export function gateInside(c, md) {
+  if (!c.yard || !c.yard.x || !c.yard.x.length || c.node == null) return null;
+  const p = c.yard.p, nx = md.x[c.node], ny = md.y[c.node]; let best = null;
+  for (const k of c.yard.x) { const d = Math.hypot(p[2 * k] - nx, p[2 * k + 1] - ny); if (!best || d < best.d) best = { d, x: p[2 * k], y: p[2 * k + 1] }; }
+  return best && best.d > 2 && best.d < 120 ? { x: best.x, y: best.y } : null;
 }
 
 function graph(c) {
