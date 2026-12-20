@@ -488,11 +488,13 @@ function updateDrive() {
   // above the trip bar, like the game's route advisor set to "next destination".
   const nx = active && !n.arrived && n.legs && n.legs.length > 1 ? n.legs.slice(0, -1).find((lg) => !lg.done) : null;
   $('nextstop').classList.toggle('hidden', !nx);
+  if (!nx) document.body.style.removeProperty('--ns-h'); // the Follow route button sits above the bar while it shows (2.13.9)
   if (nx) {
     const d = dist(nx.remainD), e = hmParts(etaSec(nx.remainT)), dur = e.h ? `${e.h}:${String(e.m).padStart(2, '0')}` : String(e.m);
     const real = clock(new Date(Date.now() + nx.remainT * 1000)).replace(/ (AM|PM)$/, ''), game = t && t.time ? gameClock(t.time + nx.remainT * gameScale() / 60).replace(/ (AM|PM)$/, '') : null;
     const when = SET.routeTime === 'game' && game ? `<div class="eta"><b>${esc(game)}</b><small>game ETA</small></div>` : `<div class="eta"><b>${esc(real)}</b><small>${game ? 'real ETA' : 'arrival'}</small></div>`;
     $('nextstop').innerHTML = `<span class="ns-ic">${icon('map-pin', 18)}</span><div class="ns-name"><small>${nx.pin ? 'Next: in-game pin' : 'Next stop'}</small><b data-noi18n>${esc(nx.label)}</b></div>${when}<div class="eta"><b>${dur}</b><small>${e.h ? 'hrs' : 'min'}</small></div><div class="eta"><b>${esc(d.v)}</b><small>${d.u}</small></div>`;
+    { const h = $('nextstop').offsetHeight; if (h) document.body.style.setProperty('--ns-h', `${h + 8}px`); }
   }
   $('c-chev').innerHTML = icon(S.sheet ? 'chevron-down' : 'chevron-up', 18);
   // hud

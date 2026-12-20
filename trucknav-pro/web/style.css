@@ -52,7 +52,7 @@ button { cursor: pointer; }
 .hud { width: var(--hud); height: var(--hud); border-radius: var(--radius); background: var(--panel); border: 1px solid var(--accent); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .hud.on { color: var(--theme); }
 #zoom-auto { position: fixed; right: 12px; bottom: calc(18px + var(--safe-b)); display: flex; align-items: center; gap: 8px; padding: 0 16px; min-height: 42px; font-weight: 700; color: var(--theme); }
-#recenter { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + var(--safe-b)); display: flex; align-items: center; gap: 8px; padding: 0 18px; min-height: 46px; font-weight: 700; color: var(--theme); }
+#recenter { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + var(--ns-h, 0px) + var(--safe-b)); display: flex; align-items: center; gap: 8px; padding: 0 18px; min-height: 46px; font-weight: 700; color: var(--theme); }
 
 #speedwrap { position: fixed; left: 12px; bottom: calc(166px + var(--safe-b)); display: flex; align-items: flex-end; gap: 8px; }
 #speedcard { width: 78px; height: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -104,7 +104,7 @@ body.cp #nextstop { bottom: calc(74px + var(--safe-b)); }
 .tl-item .tx { flex: 1; min-width: 0; } .tl-item .tx b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tl-item .tx small { color: var(--muted); }
 .tl-x { width: 36px; height: 36px; border-radius: 8px; background: var(--btn); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 
-#pin { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + var(--safe-b)); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 300px; }
+#pin { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + var(--ns-h, 0px) + var(--safe-b)); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 300px; }
 #pin-t { font-weight: 700; }
 .pin-btns { display: flex; gap: 8px; }
 
@@ -209,7 +209,7 @@ body.cp.cp-music #mappane { visibility: hidden; }
 /* nothing sits under the map any more: bring the bottom controls down */
 body.cp #compact { bottom: calc(14px + var(--safe-b)); }
 body.cp #speedwrap { bottom: calc(96px + var(--safe-b)); }
-body.cp #recenter, body.cp #pin { bottom: calc(80px + var(--safe-b)); }
+body.cp #recenter, body.cp #pin { bottom: calc(80px + var(--ns-h, 0px) + var(--safe-b)); }
 body.cp #sheet { bottom: calc(76px + var(--safe-b)) !important; }
 
 #side { position: fixed; top: 0; right: 0; bottom: 0; width: calc((100vw - var(--dock)) * var(--pw, .38)); padding: calc(var(--gap) + var(--safe-t)) var(--gap) calc(var(--gap) + var(--safe-b)) var(--gap);
