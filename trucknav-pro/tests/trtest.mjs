@@ -1,5 +1,5 @@
-import fs from 'node:fs'; import vm from 'node:vm';
-const web = new URL('../web/', import.meta.url).pathname;
+import fs from 'node:fs'; import vm from 'node:vm'; import { fileURLToPath } from 'node:url';
+const web = fileURLToPath(new URL('../web/', import.meta.url)); // works on Windows too (2.14.5)
 for (const lang of ['de', 'fr', 'nl']) {
   const ctx = { window: {}, document: { currentScript: null, documentElement: {}, addEventListener() {}, querySelectorAll: () => [] }, navigator: { languages: [lang] },
     localStorage: { getItem: () => null }, MutationObserver: function () { this.observe = () => {}; }, console,

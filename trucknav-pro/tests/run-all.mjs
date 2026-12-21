@@ -16,6 +16,7 @@ const tests = [
   ['starttest.mjs', 'Where a route starts (long road pieces, the game route after a U-turn)'],
   ['voicesim.mjs', 'What the voice says on simulated drives (read the output)'],
   ['trtest.mjs', 'New spoken sentences translate'],
+  ['i18ntest.mjs', 'Every settings text can be translated, in every language'],
 ];
 for (const [f, what] of tests) {
   console.log(`\n=== ${what} (${f})`);

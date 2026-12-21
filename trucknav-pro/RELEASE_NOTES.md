@@ -8,6 +8,18 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.14.5
+Run Update. Your maps stay as they are (nothing is redrawn).
+- **Settings search in your language.** Searching Settings now finds settings by the words on your screen, not only by
+  their English names, and accents don't matter ("reglages" finds "Réglages"). Tapping a result still jumps to it.
+- **More of the app translated.** Detailed roads (beta), the Settings search box and its results, "Loading…" and the
+  bank balance box are now translated in all 7 languages. A new check makes sure new settings can't stay English-only.
+- **German ferry announcement.** "Nehmen Sie die Fähre" is now "Fähre nach … nehmen", matching the other spoken
+  directions.
+- **The language you picked in Setup sticks.** After the background helper had saved your settings (for example when it
+  found MOZA Pit House or SimHub in a new place), the app could no longer read the language chosen in Setup and fell back
+  to your device's language.
+
 ## New in 2.14.4
 Run Update so the background helper gets the changes.
 - **The start screen closes when you drive off.** Once your truck moves in the game, the "Start Navigation" screen goes

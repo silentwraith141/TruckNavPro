@@ -1,6 +1,6 @@
 // Runs the app's own voice functions (pulled out of web/app.js) on simulated drives and prints what would be said.
-import fs from 'node:fs'; import vm from 'node:vm';
-const src = fs.readFileSync(process.argv[2] || new URL('../web/app.js', import.meta.url).pathname, 'utf8').split('\n');
+import fs from 'node:fs'; import vm from 'node:vm'; import { fileURLToPath } from 'node:url';
+const src = fs.readFileSync(process.argv[2] || fileURLToPath(new URL('../web/app.js', import.meta.url)), 'utf8').split('\n');
 const NAMES = ['spokenDist', 'sayRoad', 'ORD', 'rbOff', 'exitText', 'maneuverText', 'say', 'laneHint', 'VOICE_FORGET_MS', 'turnKey', 'voiceStage', 'voiceSaid', 'ringExit', 'NOW_TYPES', 'voiceTick', 'hookWaiting', 'HOLD_M', 'holdTurn'];
 let code = '';
 for (const nm of NAMES) {

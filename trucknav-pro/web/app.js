@@ -356,7 +356,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.14.4';
+const PAGE_VER = '2.14.5';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -707,7 +707,10 @@ const SEARCH_SYN = { kilometres: 'km metric units', kilometers: 'km metric units
   fuel: 'fuel gas', gas: 'fuel', petrol: 'fuel', diesel: 'fuel', sleep: 'sleep rest', rest: 'sleep rest', tired: 'sleep', speeding: 'speed limit warning', speed: 'speed limit',
   language: 'language', translate: 'language', update: 'update', updates: 'update', buttons: 'button controls', wheel: 'button controls moza', joystick: 'button controls',
   arrow: 'arrow marker', truck: 'truck marker', icon: 'marker', traffic: 'traffic', trees: 'nature', buildings: 'buildings', time: 'time clock eta', clock: 'time', arrival: 'eta time' };
-const stem = (w) => w.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(ing|ed|es|s)$/, '');
+// letters of any language (2.14.5): accents are folded, so "reglages" finds "Réglages"; English endings are trimmed
+const fold = (w) => String(w).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/g, 'l').replace(/ß/g, 'ss').replace(/ø/g, 'o');
+const WORD_SPLIT = /[^\p{L}\p{N}]+/u;
+const stem = (w) => fold(w).replace(/[^\p{L}\p{N}]/gu, '').replace(/(ing|ed|es|s)$/, '');
 function settingsIndex() {
   const keep = setView, out = [];
   try {
@@ -724,16 +727,19 @@ function settingsIndex() {
   return out;
 }
 function searchSettings(query) {
-  const words = query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !SEARCH_STOP.has(w));
+  const words = fold(query).split(WORD_SPLIT).filter((w) => w && !SEARCH_STOP.has(w));
   if (!words.length) return [];
   const terms = words.map((w) => [stem(w), ...(SEARCH_SYN[w] || '').split(' ').filter(Boolean).map(stem)]);
-  const has = (text, t) => text.split(/[^a-z0-9]+/).some((x) => { const s = stem(x); return s && (s === t || (t.length >= 4 && s.startsWith(t)) || (s.length >= 4 && t.startsWith(s))); });
+  const has = (text, t) => text.split(WORD_SPLIT).some((x) => { const s = stem(x); return s && (s === t || (t.length >= 4 && s.startsWith(t)) || (s.length >= 4 && t.startsWith(s))); });
   return settingsIndex().map((r) => {
-    const T = r.title.toLowerCase(), U = (r.sub + ' ' + r.sec).toLowerCase();
+    // the English words and the ones on your screen (2.14.5): searching in your own language works too
+    const tr = (x) => (window.I18N && x ? I18N.tr(x) : '');
+    const T = fold(r.title + ' ' + tr(r.title)), U = fold([r.sub, r.sec, tr(r.sub), tr(r.sec)].join(' '));
+    const opts = r.opts.map((o) => ({ o, f: fold(o + ' ' + tr(o)) }));
     let score = 0, opt = null, hit = 0;
     for (const alts of terms) {
       let best = 0;
-      for (const t of alts) { const w = t === alts[0] ? 1 : 0.6; if (has(T, t)) best = Math.max(best, 3 * w); else if (has(U, t)) best = Math.max(best, 1 * w); else { const o = r.opts.find((x) => has(x.toLowerCase(), t)); if (o) { best = Math.max(best, 2 * w); opt = opt || o; } } }
+      for (const t of alts) { const w = t === alts[0] ? 1 : 0.6; if (has(T, t)) best = Math.max(best, 3 * w); else if (has(U, t)) best = Math.max(best, 1 * w); else { const o = opts.find((x) => has(x.f, t)); if (o) { best = Math.max(best, 2 * w); opt = opt || o.o; } } }
       if (best) hit++; score += best;
     }
     return { ...r, score: score * (hit / terms.length), opt };

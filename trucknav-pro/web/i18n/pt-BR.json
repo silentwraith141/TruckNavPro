@@ -846,5 +846,12 @@
  "Next: in-game pin": "Próximo: alfinete do jogo",
  "Next stop": "Próxima parada",
  "Take the ferry": "Pegue a balsa",
- "Take the ferry to {x}": "Pegue a balsa para {x}"
+ "Take the ferry to {x}": "Pegue a balsa para {x}",
+ "Detailed roads (beta)": "Estradas detalhadas (beta)",
+ "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on, but you are free to try it. Off: simple, smooth roads like the game's own map": "Cada faixa, as linhas das faixas e o formato real das estradas ao aproximar. Ainda há problemas em alguns cruzamentos que estão sendo corrigidos, mas você pode experimentar. Desligado: estradas simples e suaves como no mapa do jogo",
+ "Results": "Resultados",
+ "Search settings, like \"turn off lane lines\"": "Buscar configurações, por exemplo \"linhas das faixas\"",
+ "No setting matches that. Try other words, like \"voice\", \"lane lines\" or \"units\".": "Nenhuma configuração corresponde. Tente outras palavras, como \"voz\", \"linhas das faixas\" ou \"unidades\".",
+ "Loading…": "Carregando…",
+ "Bank balance, e.g. 15796": "Saldo bancário, por exemplo 15796"
 }

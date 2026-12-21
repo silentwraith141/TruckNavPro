@@ -917,7 +917,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/ping') return json(res, 200, { app: 'TruckNav Pro', version: APP_VERSION, edition: EDITION, pid: process.pid });
     if (p === '/api/update') return json(res, 200, await checkUpdate(url.searchParams.get('force') === '1'));
     if (p === '/api/config') { // the language picked in TruckNav Pro Setup (the app's default until you choose one in Settings)
-      let lang = ''; try { lang = JSON.parse(fs.readFileSync(path.join(STORE_HOME, 'settings.json'), 'utf8')).lang || ''; } catch {}
+      let lang = ''; try { lang = JSON.parse(fs.readFileSync(path.join(STORE_HOME, 'settings.json'), 'utf8').replace(/^\uFEFF/, '')).lang || ''; } catch {} // BOM: PowerShell 5.1 saves it with one (2.14.5)
       return json(res, 200, { lang });
     }
     if (p === '/api/yards' && req.method === 'POST') { const b = await readBody(req); const on = b.on !== false; if (on !== yardsOn) { yardsOn = on; log(`routes through company yards: ${on ? 'on' : 'off'}`); if (nav.route && (nav.source === 'job' || nav.source === 'manual')) replan(nav.source, 'yard setting'); else if (nav.source === 'game') { groute.builtSeq = -1; applyGameRoute(); } } return json(res, 200, { on: yardsOn }); }

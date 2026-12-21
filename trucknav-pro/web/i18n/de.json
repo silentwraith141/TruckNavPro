@@ -845,6 +845,13 @@
  "Run enable-simhub.bat on the PC once so TruckNav Pro can find SimHub.": "Führe enable-simhub.bat einmal auf dem PC aus, damit TruckNav Pro SimHub findet.",
  "Next: in-game pin": "Nächstes: Pin im Spiel",
  "Next stop": "Nächster Halt",
- "Take the ferry": "Nehmen Sie die Fähre",
- "Take the ferry to {x}": "Nehmen Sie die Fähre nach {x}"
+ "Take the ferry": "Fähre nehmen",
+ "Take the ferry to {x}": "Fähre nach {x} nehmen",
+ "Detailed roads (beta)": "Detaillierte Straßen (Beta)",
+ "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on, but you are free to try it. Off: simple, smooth roads like the game's own map": "Jede Spur, Fahrbahnmarkierungen und die echten Straßenformen beim Hineinzoomen. An manchen Kreuzungen gibt es noch Fehler, an denen gearbeitet wird, aber du kannst es gern ausprobieren. Aus: einfache, glatte Straßen wie auf der Karte im Spiel",
+ "Results": "Ergebnisse",
+ "Search settings, like \"turn off lane lines\"": "Einstellungen suchen, z. B. „Fahrbahnmarkierungen“",
+ "No setting matches that. Try other words, like \"voice\", \"lane lines\" or \"units\".": "Keine Einstellung passt dazu. Versuch andere Wörter, z. B. „Stimme“, „Fahrbahnmarkierungen“ oder „Einheiten“.",
+ "Loading…": "Wird geladen…",
+ "Bank balance, e.g. 15796": "Kontostand, z. B. 15796"
 }
