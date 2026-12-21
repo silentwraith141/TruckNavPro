@@ -12,7 +12,7 @@ for (const nm of NAMES) {
 const said = [];
 const ctx = { console, Math, Date: { now: () => 1.7e12 + ctx.__now }, Map, Set, __now: 0,
   S: { spoken: new Map(), t: { speed: 10, distScale: 20 }, nav: null, route: null }, SET: {}, P: () => ({ voiceNav: true, turnNav: true }),
-  voiceReady: true, speaksHere: () => true, pickVoice: () => null, voiceLang: () => 'en', imperial: () => true, lanesNow: () => '',
+  voiceReady: true, speaksHere: () => true, pickVoice: () => null, splitScripts: (t) => [[t, null]], foreignVoice: () => null, voiceLang: () => 'en', imperial: () => true, lanesNow: () => '',
   speechSynthesis: { speak: (u) => said.push(`${(ctx.__now / 1000).toFixed(0).padStart(4)}s  ${u.text}`), cancel() {} },
   SpeechSynthesisUtterance: function (t) { this.text = t; }, window: { speechSynthesis: {} } };
 vm.createContext(ctx); vm.runInContext(code + '\nthis.voiceTick = voiceTick; this.holdTurn = holdTurn;', ctx);

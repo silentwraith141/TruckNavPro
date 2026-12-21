@@ -189,9 +189,43 @@ function say(text, priority = false, here = false, prompt = false) {
   // a priority message cuts off what's being said, but never a turn prompt (2.13.5): that one finishes first
   if (priority && !(S.promptUntil && now < S.promptUntil)) speechSynthesis.cancel();
   if (window.I18N) text = I18N.tr(text); // spoken in your language
-  const u = new SpeechSynthesisUtterance(text); const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = voiceLang() === 'en' ? 'en-US' : voiceLang();
-  if (prompt) { S.promptUntil = now + 1500 + text.length * 90; u.onend = () => { S.promptUntil = 0; }; }
-  speechSynthesis.speak(u);
+  // names in another alphabet (2.14.2): Greek, Cyrillic... said in their own language by a voice for it, not spelled
+  // out letter by letter; with no such voice on this device, written in Latin letters so your voice can read them
+  const parts = splitScripts(text), v = pickVoice();
+  let last = null;
+  for (const [t, lang] of parts) {
+    const u = new SpeechSynthesisUtterance(t), fv = lang ? foreignVoice(lang) : null;
+    if (fv) { u.voice = fv; u.lang = fv.lang; } else if (v) { u.voice = v; u.lang = v.lang; } else u.lang = voiceLang() === 'en' ? 'en-US' : voiceLang();
+    speechSynthesis.speak(u); last = u;
+  }
+  if (prompt && last) { S.promptUntil = now + 1500 + text.length * 90; last.onend = () => { S.promptUntil = 0; }; }
+}
+// the language a run of letters is written in, by alphabet (the map's own names: Greece, Bulgaria, Ukraine, Georgia...)
+const SCRIPT_LANGS = [[/\p{Script=Greek}/u, ['el']], [/\p{Script=Cyrillic}/u, ['bg', 'ru', 'uk', 'sr', 'mk']], [/\p{Script=Georgian}/u, ['ka']], [/\p{Script=Armenian}/u, ['hy']], [/\p{Script=Hebrew}/u, ['he']], [/\p{Script=Arabic}/u, ['ar', 'tr']]];
+const scriptOf = (ch) => { for (const [re, langs] of SCRIPT_LANGS) if (re.test(ch)) return langs; return null; };
+function foreignVoice(langs) {
+  const vs = speechSynthesis.getVoices();
+  for (const l of langs) { const re = new RegExp('^' + l, 'i'); const v = vs.find((x) => re.test(x.lang) && x.localService) || vs.find((x) => re.test(x.lang)); if (v) return v; }
+  return null;
+}
+const TRANSLIT = { α: 'a', ά: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', έ: 'e', ζ: 'z', η: 'i', ή: 'i', θ: 'th', ι: 'i', ί: 'i', ϊ: 'i', ΐ: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o', ό: 'o', π: 'p', ρ: 'r', σ: 's', ς: 's', τ: 't', υ: 'y', ύ: 'y', ϋ: 'y', ΰ: 'y', φ: 'f', χ: 'ch', ψ: 'ps', ω: 'o', ώ: 'o',
+  а: 'a', б: 'b', в: 'v', г: 'g', ґ: 'g', д: 'd', е: 'e', ё: 'yo', є: 'ye', ж: 'zh', з: 'z', и: 'i', і: 'i', ї: 'yi', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sht', ъ: 'a', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', ђ: 'dj', ј: 'j', љ: 'lj', њ: 'nj', ћ: 'c', џ: 'dz', ѓ: 'gj', ќ: 'kj', ѕ: 'dz' };
+const translit = (t) => t.replace(/./gu, (c) => { const lo = c.toLowerCase(), r = TRANSLIT[lo]; if (r == null) return c; return c !== lo ? r.charAt(0).toUpperCase() + r.slice(1) : r; });
+// [text, langs or null] pieces: runs in another alphabet with a voice for it on their own, the rest together
+function splitScripts(text) {
+  if (!/[^\u0000-\u024f\u2000-\u206f]/.test(text)) return [[text, null]];
+  const out = []; let cur = '', curL = null;
+  const flush = () => { if (cur.trim()) out.push([cur, curL]); cur = ''; };
+  for (const w of text.split(/(\s+)/)) {
+    const ch = [...w].find((c) => /\p{L}/u.test(c)), langs = ch ? scriptOf(ch) : null;
+    const key = langs && foreignVoice(langs) ? langs : null;
+    const piece = langs && !key ? translit(w) : w; // no voice for it here: in Latin letters
+    if (!/\S/.test(w)) { cur += w; continue; }
+    if (key !== curL && cur.trim()) flush();
+    curL = key; cur += piece;
+  }
+  flush();
+  return out.length ? out : [[text, null]];
 }
 // a button box / wheel / keyboard press assigned in Settings → Features → Controls
 const ACTION_NAMES = { zoom_in: 'Zoom in', zoom_out: 'Zoom out', auto_zoom: 'Auto zoom', follow: 'Follow route', overview: 'Route overview', view3d: '2D / 3D map', north_up: 'North up / heading up',
@@ -322,7 +356,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.14.1';
+const PAGE_VER = '2.14.2';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page

@@ -8,6 +8,11 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.14.2
+- **Place names in their own language.** Names written in another alphabet, like Ηράκλειο or София, are no longer read
+  out letter by letter. They're said by a voice for that language when your device has one (Greek, Bulgarian, Russian,
+  Ukrainian, Georgian and others), and otherwise in Latin letters (Irakleio, Sofiya) so your voice can say them.
+
 ## New in 2.14.1
 Run Update: it redraws your maps' road surfaces (about 10 minutes per game, from the map you already have).
 - **Simple roads flow into junctions.** Where a road meets a junction's lanes, it now ends rounded right where the
