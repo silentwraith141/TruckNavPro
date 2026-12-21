@@ -8,9 +8,17 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
-## New in 2.13.9
+## New in 2.14.0
 Run Update with the game closed, so the new GPS plugin is installed. Update also redraws your maps' road surfaces
 (about 10 minutes per game, from the map you already have: no game files or full rebuild needed).
+- **Simple roads, like the game's own map (new default).** Up close, roads are now plain smooth asphalt with no lanes or
+  lane lines: junction lanes that lead nowhere are left out, small gaps where road pieces meet are closed, and bridges
+  blend into the road. The detailed view (every lane, lane lines and the real road shapes) is still there as
+  **Detailed roads (beta)** in Settings > Appearance, off by default: there are still issues at some junctions that are
+  being worked on, but you're free to try it.
+- **Search in Settings.** Type what you want in plain words, like "turn off lane lines", "use kilometres" or "make the
+  voice quieter", and the matching settings from every page show up, choices in their drop-down menus too. Tap one to
+  go straight to it.
 - **Next stop bar for pins set in the game.** With a pin (waypoint) on the in-game map, a second bar above the trip bar
   shows the next stop with its own arrival time, time left and distance, like the game's route advisor set to "next
   destination". The pin is a stop on the route: it's announced as you get close and marked when you reach it. Stops you
@@ -22,6 +30,10 @@ Run Update with the game closed, so the new GPS plugin is installed. Update also
 - **Junction pieces between two roads filled in smoothly.** Where a road changes width, drops a lane or a ramp leaves
   or joins through a junction piece, the road now runs smoothly from one road's edges to the other's instead of
   pinching in the middle.
+- **Roads whose centre lines stop short of each other joined up.** Where one road's centre line ends a few metres
+  before the next road's (often with only a junction's narrow lanes between them), the two are now joined as one smooth
+  stretch at their own widths, instead of the road pinching to a lane's width there or breaking into lumps. Junction
+  lanes that ended inside such a stretch no longer stick out past it.
 - **Your own road edits.** Changes drawn in the separate TruckNav Road Editor are saved with your map
   (`road-edits.json` in the map folder) and drawn into the road surfaces: added and removed road, lines cleared and
   white lines painted. They stay through map refreshes and Updates.

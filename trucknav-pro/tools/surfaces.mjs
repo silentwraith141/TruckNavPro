@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 4; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10)
+export const SURFACE_VERSION = 5; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11)
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
 const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.0, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
@@ -328,6 +328,15 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
   // leaving or joining) is filled in as one smooth stretch of road from the one road's edges to the other's, along the
   // way its lanes go: the shape drawn by hand with the Road Editor's Blend tool, where the lanes alone left the road
   // pinched or stepped in the middle of the junction
+  // a smooth stretch of road from road end A to road end B (Hermite centre line, width eased from A's edges to B's)
+  const loftEdges = (A, B, D) => {
+    // a: at A, heading out of A's road towards B; b: at B, heading on into B's road
+    const a = { x: A.x, y: A.y, ux: -A.ux, uy: -A.uy, lo: -A.b, hi: -A.a }, b = { x: B.x, y: B.y, ux: B.ux, uy: B.uy, lo: B.a, hi: B.b }, T = D;
+    const edge = (side) => { const out = [], m = Math.max(8, Math.ceil(D / 2)); for (let i = 0; i <= m; i++) { const t = i / m, h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2, w = side < 0 ? a.lo + (b.lo - a.lo) * (3 * t * t - 2 * t * t * t) : a.hi + (b.hi - a.hi) * (3 * t * t - 2 * t * t * t);
+      const cx = h00 * a.x + h10 * T * a.ux + h01 * b.x + h11 * T * b.ux, cy = h00 * a.y + h10 * T * a.uy + h01 * b.y + h11 * T * b.uy, dxt = 6 * t * t - 6 * t, tx = dxt * a.x + (3 * t * t - 4 * t + 1) * T * a.ux - dxt * b.x + (3 * t * t - 2 * t) * T * b.ux, ty = dxt * a.y + (3 * t * t - 4 * t + 1) * T * a.uy - dxt * b.y + (3 * t * t - 2 * t) * T * b.uy, tl = Math.hypot(tx, ty) || 1;
+      out.push([cx - (ty / tl) * w, cy + (tx / tl) * w, cx, cy]); } return out; };
+    return [edge(-1), edge(1)];
+  };
   const lofts = [];
   {
     const laneIdx = [...sh.keys()], par = new Map(laneIdx.map((i) => [i, i])), root = (a) => { while (par.get(a) !== a) { par.set(a, par.get(par.get(a))); a = par.get(a); } return a; };
@@ -342,16 +351,42 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
         if (D < 8 || D > 160 || A.ux * B.ux + A.uy * B.uy > -0.6) continue; // facing each other across the junction
         if (pieces[A.i].off > MEDIAN_M || pieces[B.i].off > MEDIAN_M) continue; // a grass median stays grass
         if (-(A.ux * dx + A.uy * dy) < 0.5 * D || B.ux * dx + B.uy * dy < 0.5 * D) continue; // each road's end looks at the other
-        // a: at A, heading out of A's road towards B; b: at B, heading on into B's road
-        const a = { x: A.x, y: A.y, ux: -A.ux, uy: -A.uy, lo: -A.b, hi: -A.a }, b = { x: B.x, y: B.y, ux: B.ux, uy: B.uy, lo: B.a, hi: B.b }, T = D;
-        const edge = (side) => { const out = [], m = Math.max(8, Math.ceil(D / 2)); for (let i = 0; i <= m; i++) { const t = i / m, h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2, w = side < 0 ? a.lo + (b.lo - a.lo) * (3 * t * t - 2 * t * t * t) : a.hi + (b.hi - a.hi) * (3 * t * t - 2 * t * t * t);
-          const cx = h00 * a.x + h10 * T * a.ux + h01 * b.x + h11 * T * b.ux, cy = h00 * a.y + h10 * T * a.uy + h01 * b.y + h11 * T * b.uy, dxt = 6 * t * t - 6 * t, tx = dxt * a.x + (3 * t * t - 4 * t + 1) * T * a.ux - dxt * b.x + (3 * t * t - 2 * t) * T * b.ux, ty = dxt * a.y + (3 * t * t - 4 * t + 1) * T * a.uy - dxt * b.y + (3 * t * t - 2 * t) * T * b.uy, tl = Math.hypot(tx, ty) || 1;
-          out.push([cx - (ty / tl) * w, cy + (tx / tl) * w, cx, cy]); } return out; };
-        const L = edge(-1), R = edge(1);
+        const [L, R] = loftEdges(A, B, D);
         // only where the junction's own lanes run that way (its middle line never more than a lane and a half from one)
         if (!L.every((q, i) => i % 3 || nearLane(q[2], q[3], list, 7))) continue;
         lofts.push(L.map((q) => [q[0], q[1]]).concat(R.map((q) => [q[0], q[1]]).reverse()));
       }
+    }
+  }
+  // rule 11 (2.13.9, map surfaces 5): a road's centre line that stops short of the next road's, with nothing but a
+  // junction's narrow lanes (or nothing at all) between them: the two roads joined as one smooth stretch at their own
+  // widths, as in the game. Before, the road pinched to a lane's width there or broke into lumps and pieces.
+  {
+    const done = new Set(), mids = [];
+    const isRoad = (E) => pieces[E.i].road && !(pieces[E.i].off > MEDIAN_M);
+    for (const A of ends) {
+      if (!isRoad(A) || near(A.x, A.y, 1).some((E) => E.i !== A.i && pieces[E.i].road)) continue; // already meets a road
+      let best = null, bs = Infinity;
+      for (const B of near(A.x, A.y, 45)) {
+        if (B.i === A.i || !isRoad(B) || A.ux * B.ux + A.uy * B.uy > -0.8) continue; // facing each other
+        const dx = B.x - A.x, dy = B.y - A.y, D = Math.hypot(dx, dy); if (D <= GAP_M) continue; // rule 1 joins those
+        const along = -(A.ux * dx + A.uy * dy), side = Math.abs(A.ux * dy - A.uy * dx);
+        if (along < 0.85 * D || B.ux * dx + B.uy * dy < 0.85 * D || side > 3.5) continue; // in line: the same road carrying on
+        if (near(B.x, B.y, 1).some((E) => E.i !== B.i && pieces[E.i].road && E !== A)) continue;
+        const sc = D + side * 4; if (sc < bs) { bs = sc; best = { B, D }; }
+      }
+      if (!best) continue;
+      const key = A.i < best.B.i ? `${A.i}_${A.e}_${best.B.i}_${best.B.e}` : `${best.B.i}_${best.B.e}_${A.i}_${A.e}`; if (done.has(key)) continue; done.add(key);
+      const [L, R] = loftEdges(A, best.B, best.D);
+      lofts.push(L.map((q) => [q[0], q[1]]).concat(R.map((q) => [q[0], q[1]]).reverse()));
+      mids.push(...L.map((q) => [q[2], q[3]]));
+    }
+    // a junction lane that only got its width from one road (its other end meets no lane or road of its own) and ends
+    // inside that stretch: back to a lane's width there, so it doesn't stick out past the stretch as a lump
+    if (mids.length) for (const [i, v] of sh) for (const e of [0, 1]) {
+      const gs = e ? v.g1 : v.g0; if (!gs) continue;
+      const p = pieces[i].pts, x = e ? p[p.length - 2] : p[0], y = e ? p[p.length - 1] : p[1];
+      if (mids.some((m) => (m[0] - x) ** 2 + (m[1] - y) ** 2 < 36)) v[e] = [-CURVE_HALF, CURVE_HALF];
     }
   }
   // the pieces themselves (narrowed at their ends where rule 2 says)

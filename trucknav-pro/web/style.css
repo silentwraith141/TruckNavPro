@@ -140,6 +140,11 @@ body.cp #nextstop { bottom: calc(74px + var(--safe-b)); }
 
 /* ---------- settings ---------- */
 .set-sec { margin-bottom: 18px; }
+/* settings search (2.13.9) */
+.set-search { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 0 14px; margin-bottom: 18px; color: var(--muted); }
+.set-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--txt); font: inherit; font-size: 1rem; padding: 14px 0; }
+.set-row.flash { animation: setflash 2.2s ease-out; }
+@keyframes setflash { 0%, 40% { background: color-mix(in srgb, var(--theme) 22%, transparent); } 100% { background: transparent; } }
 .set-sec h3 { font-size: .85rem; color: var(--muted); font-weight: 750; margin: 0 4px 8px; }
 .set-group { background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; overflow: hidden; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; min-height: 56px; border-bottom: 1px solid var(--accent); }

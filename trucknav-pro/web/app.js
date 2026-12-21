@@ -10,7 +10,7 @@ document.querySelectorAll('.ic-slot[data-icon]').forEach((el) => (el.innerHTML =
 const DEFAULT_PROFILE = {
   truckPaint: '#b3121b', themeColor: '#0ea674', textTheme: 'dark', routeColor: '#0ea674', roadColor: '#515151', backgroundColor: '#1a1a1a', landColor: '#232323',
   arrowColor: '#0ea674', markerShape: 'truck', discColor: '#1f1f1f', discEnabled: true, rimColor: '#ffffff', outerRimEnabled: true, glowColor: '#0ea674', glowEnabled: false,
-  natureLayer: true, laneDetail: true, trafficIcons: true, mapStyle: 'auto',
+  natureLayer: true, laneDetail: true, detailedRoads: false, trafficIcons: true, mapStyle: 'auto',
   units: 'imperial', turnNav: true, voiceNav: true, voiceName: '', fontFamily: 'Jakarta', routeMode: 'best',
 };
 const DEFAULTS = {
@@ -322,7 +322,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.13.9';
+const PAGE_VER = '2.14.0';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -660,9 +660,66 @@ function renderTrip() {
 const THEME_COLORS = ['#0ea674', '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#ef4444', '#14b8a6', '#e5e5e5'];
 const FONTS = { Jakarta: 'Jakarta', System: '-apple-system, system-ui', Rounded: 'ui-rounded, "SF Pro Rounded", system-ui', Serif: 'ui-serif, Georgia', Mono: 'ui-monospace, Menlo' };
 let setView = 'main';
+// ---- settings search (2.13.9): type what you want in plain English ("turn off lane lines", "make the voice quieter",
+// "use kilometres"); every setting on every page is searched, the choices in its drop-down menus too
+const SET_VIEWS = { appearance: 'Appearance', navigation: 'Navigation', general: 'General', features: 'Features' };
+const SEARCH_STOP = new Set('a an the i my me to of for in on at and or is it be do does can how what where which want would like please make set change turn switch get show let use using with when while from this that some any so too more less off on up down way setting settings option options'.split(' '));
+const SEARCH_SYN = { kilometres: 'km metric units', kilometers: 'km metric units', km: 'metric units', miles: 'imperial units mph', mph: 'imperial units', metric: 'units km', imperial: 'units miles',
+  voice: 'speak spoken voice', talk: 'speak voice', speak: 'voice', quieter: 'volume voice', louder: 'volume voice', sound: 'voice volume chime', mute: 'voice volume',
+  text: 'font size scale', dark: 'theme night', light: 'theme day', night: 'theme dark', colour: 'color', colours: 'color', font: 'font text', bigger: 'size scale', smaller: 'size scale', size: 'scale size',
+  lanes: 'lane', lines: 'lane line', map: 'map', roads: 'road', '3d': '3d view', camera: '3d view zoom', zoom: 'zoom', north: 'north up', rotate: 'north up',
+  fuel: 'fuel gas', gas: 'fuel', petrol: 'fuel', diesel: 'fuel', sleep: 'sleep rest', rest: 'sleep rest', tired: 'sleep', speeding: 'speed limit warning', speed: 'speed limit',
+  language: 'language', translate: 'language', update: 'update', updates: 'update', buttons: 'button controls', wheel: 'button controls moza', joystick: 'button controls',
+  arrow: 'arrow marker', truck: 'truck marker', icon: 'marker', traffic: 'traffic', trees: 'nature', buildings: 'buildings', time: 'time clock eta', clock: 'time', arrival: 'eta time' };
+const stem = (w) => w.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(ing|ed|es|s)$/, '');
+function settingsIndex() {
+  const keep = setView, out = [];
+  try {
+    for (const v of Object.keys(SET_VIEWS)) {
+      setView = v; const d = document.createElement('div'); renderSettings(d);
+      d.querySelectorAll('.set-row').forEach((row) => {
+        const tb = row.querySelector('.tx b'); if (!tb) return;
+        const sec = row.closest('.set-sec'), h = sec && sec.querySelector('h3');
+        const opts = [...row.querySelectorAll('option, .seg button')].map((o) => o.textContent.trim()).filter(Boolean);
+        out.push({ view: v, title: tb.textContent.trim(), sub: (row.querySelector('.tx small') || {}).textContent || '', sec: h ? h.textContent.trim() : '', opts });
+      });
+    }
+  } finally { setView = keep; }
+  return out;
+}
+function searchSettings(query) {
+  const words = query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !SEARCH_STOP.has(w));
+  if (!words.length) return [];
+  const terms = words.map((w) => [stem(w), ...(SEARCH_SYN[w] || '').split(' ').filter(Boolean).map(stem)]);
+  const has = (text, t) => text.split(/[^a-z0-9]+/).some((x) => { const s = stem(x); return s && (s === t || (t.length >= 4 && s.startsWith(t)) || (s.length >= 4 && t.startsWith(s))); });
+  return settingsIndex().map((r) => {
+    const T = r.title.toLowerCase(), U = (r.sub + ' ' + r.sec).toLowerCase();
+    let score = 0, opt = null, hit = 0;
+    for (const alts of terms) {
+      let best = 0;
+      for (const t of alts) { const w = t === alts[0] ? 1 : 0.6; if (has(T, t)) best = Math.max(best, 3 * w); else if (has(U, t)) best = Math.max(best, 1 * w); else { const o = r.opts.find((x) => has(x.toLowerCase(), t)); if (o) { best = Math.max(best, 2 * w); opt = opt || o; } } }
+      if (best) hit++; score += best;
+    }
+    return { ...r, score: score * (hit / terms.length), opt };
+  }).filter((r) => r.score >= 1).sort((a, b) => b.score - a.score).slice(0, 12);
+}
+function showSettingsSearch() {
+  const box = $('set-results'), main = $('set-main'); if (!box || !main) return;
+  const q = (S.setQ || '').trim();
+  main.classList.toggle('hidden', !!q);
+  if (!q) { box.innerHTML = ''; return; }
+  const res = searchSettings(q);
+  box.innerHTML = res.length ? `<div class="set-sec"><h3>Results</h3><div class="set-group">${res.map((r, i) => `<button class="set-row nav-row" data-hit="${i}"><div class="tx"><b>${esc(r.title)}</b><small>${esc(SET_VIEWS[r.view])}${r.sec ? ' › ' + esc(r.sec) : ''}${r.opt ? ' · ' + esc(r.opt) : ''}</small></div>${icon('chevron-right', 18)}</button>`).join('')}</div></div>`
+    : `<p class="note">No setting matches that. Try other words, like "voice", "lane lines" or "units".</p>`;
+  box.querySelectorAll('[data-hit]').forEach((el) => (el.onclick = () => {
+    const r = res[+el.dataset.hit]; setView = r.view; renderSettings(); $('settings').scrollTop = 0;
+    const row = [...$('set-body').querySelectorAll('.set-row')].find((x) => { const t = x.querySelector('.tx b'); return t && t.textContent.trim() === r.title; });
+    if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 2200); }
+  }));
+}
 const zlText = (v, min, out) => (out ? (v <= 0 ? 'Off' : `At ${v}% zoom and further out`) : v <= min ? (min ? `From ${v}% zoom (the furthest out it can show)` : 'Always') : `From ${v}% zoom and closer`);
-function renderSettings() {
-  const b = $('set-body'), p = P();
+function renderSettings(target = null) {
+  const b = target || $('set-body'), p = P(); // target (2.13.9): render a view into a spare element, for the settings search
   const tog = (key, obj = 'p') => `<button class="toggle${(obj === 'p' ? p : SET)[key] ? ' on' : ''}" data-tog="${obj}.${key}"></button>`;
   const seg = (key, opts, obj = 'p') => `<div class="seg">${opts.map(([v, l]) => `<button class="${(obj === 'p' ? p : SET)[key] === v ? 'on' : ''}" data-seg="${obj}.${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
   const color = (key) => `<input type="color" value="${p[key]}" data-col="${key}">`;
@@ -674,11 +731,11 @@ function renderSettings() {
     return row(title, pc ? sub : 'Loading…', `<button class="toggle${on ? ' on' : ''}${ready ? '' : ' off-dim'}" data-pc="${key}"></button>`);
   };
   const navRow = (view, ic, title, sub) => `<button class="set-row nav-row" data-view="${view}"><div style="display:flex;gap:12px;align-items:center">${icon(ic, 20)}<div class="tx"><b>${title}</b><small>${sub}</small></div></div>${icon('chevron-right', 18)}</button>`;
-  $('set-title').innerHTML = setView === 'main' ? 'Settings' : `<button class="back" id="set-back">${icon('arrow-left', 20)}</button>${{ appearance: 'Appearance', navigation: 'Navigation', general: 'General', features: 'Features', controls: 'Assign buttons' }[setView]}`;
+  if (!target) $('set-title').innerHTML = setView === 'main' ? 'Settings' : `<button class="back" id="set-back">${icon('arrow-left', 20)}</button>${{ appearance: 'Appearance', navigation: 'Navigation', general: 'General', features: 'Features', controls: 'Assign buttons' }[setView]}`;
   if (setView === 'main') {
-    b.innerHTML = `<div class="set-sec"><h3>${S.game ? S.game.toUpperCase() + ' profile' : 'Preferences'}</h3><div class="set-group">
+    b.innerHTML = `<div class="set-search">${icon('search', 18)}<input id="set-q" type="search" autocomplete="off" placeholder="Search settings, like &quot;turn off lane lines&quot;" value="${esc(S.setQ || '')}"></div><div id="set-results"></div><div id="set-main"><div class="set-sec"><h3>${S.game ? S.game.toUpperCase() + ' profile' : 'Preferences'}</h3><div class="set-group">
       ${navRow('appearance', 'palette', 'Appearance', 'Themes & map styling')}${navRow('navigation', 'navigation', 'Navigation', 'Guidance, voice & time')}${navRow('general', 'settings-2', 'General', 'HUD, sizing & system')}${navRow('features', 'sliders-horizontal', 'Features', 'Planners, alerts, controls, updates')}</div></div>
-      <div class="set-sec"><h3>About</h3><div class="set-group"><div class="set-row"><div class="tx"><b>TruckNav Pro</b><small>Unofficial. Inspired by TruckNav Sim by Rares Muntean (GPL-3.0). Map data built from your own game files.</small></div></div></div></div>`;
+      <div class="set-sec"><h3>About</h3><div class="set-group"><div class="set-row"><div class="tx"><b>TruckNav Pro</b><small>Unofficial. Inspired by TruckNav Sim by Rares Muntean (GPL-3.0). Map data built from your own game files.</small></div></div></div></div></div>`;
   } else if (setView === 'appearance') {
     b.innerHTML = `<div class="set-sec"><h3>Theme</h3><div class="set-group">
       ${row('Theme color', '', `<div class="swatches">${THEME_COLORS.map((c) => `<button class="sw${p.themeColor === c ? ' on' : ''}" style="background:${c}" data-theme-c="${c}"></button>`).join('')}</div>`)}
@@ -690,7 +747,7 @@ function renderSettings() {
       ${row('3D map', 'Tilted view while driving', tog('view3d', 's'))}
       ${row('Background', 'Outside towns (My colors)', color('backgroundColor'))}${row('Land', 'Towns and areas', color('landColor'))}${row('Roads', '', color('roadColor'))}${row('Route', '', color('routeColor'))}
       ${row('Water & terrain', 'Real-world water, parks, forests and desert', tog('natureLayer'))}
-      ${row('Lane lines', 'Every lane when zoomed in', tog('laneDetail'))}
+      ${row('Detailed roads (beta)', 'Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on, but you are free to try it. Off: simple, smooth roads like the game\'s own map', tog('detailedRoads'))}
       ${row('Route in your lane', 'Up close, the route and the turn point sit in the lane to be in, like the turn lane at junctions', tog('laneRoute', 's'))}
       ${row('Traffic lights & stop signs', 'At intersections', tog('trafficIcons'))}
       ${row('Your truck', 'Paint color of the Kenworth in parking and hitch assist', color('truckPaint'))}
@@ -811,7 +868,9 @@ function renderSettings() {
       ${S.pc && !S.pc.watcher ? `<div class="set-row"><div class="tx"><small>To use these, run <b>enable-autostart.bat</b>, <b>enable-moza.bat</b> or <b>enable-simhub.bat</b> on the PC once (Windows asks for permission there). After that you can switch them here.</small></div></div>` : ''}</div></div>`;
   }
   // wiring
+  if (target) return;
   const bk = $('set-back'); if (bk) bk.onclick = () => { setView = 'main'; renderSettings(); };
+  const q = $('set-q'); if (q) { q.oninput = () => { S.setQ = q.value; showSettingsSearch(); }; if (S.setQ) showSettingsSearch(); }
   // SleepAnywhere (your own copy, 2.13.8): on/off for the next game start; Windows may ask for permission on the PC
   if (setView === 'features' && !S.sleepAnyAt) { S.sleepAnyAt = 1; fetch('/api/sleepanywhere').then((r) => r.json()).then((j) => { const was = JSON.stringify(S.sleepAny); S.sleepAny = j; if (setView === 'features' && JSON.stringify(j) !== was) renderSettings(); }).catch(() => {}).finally(() => setTimeout(() => (S.sleepAnyAt = 0), 5000)); }
   const sat = $('sa-tog'); if (sat) sat.onclick = async () => {
@@ -832,7 +891,7 @@ function renderSettings() {
   }));
   b.querySelectorAll('[data-clr]').forEach((el) => (el.onclick = async () => { try { const r = await fetch('/api/controls/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: el.dataset.clr }) }); S.controls = await r.json(); } catch {} renderSettings(); }));
   b.querySelectorAll('[data-view]').forEach((el) => (el.onclick = () => { setView = el.dataset.view; if (setView === 'controls') S.controls = null; renderSettings(); $('settings').scrollTop = 0; }));
-  b.querySelectorAll('[data-tog]').forEach((el) => (el.onclick = async () => { const [o, k] = el.dataset.tog.split('.'); const tgt = o === 'p' ? P() : SET; tgt[k] = !tgt[k]; save(); if (k === 'keepAwake' && window.Extras) Extras.awakeSync(); if (k === 'updateCheck' && window.Extras && SET.updateCheck) await Extras.checkUpdate(false); if (k === 'hwControls') post('/api/controls', { on: SET.hwControls }); if (k === 'yardRoutes') post('/api/yards', { on: SET.yardRoutes !== false }); if (k === 'trueWidths' || k === 'smoothRoads' || k === 'roadSurfaces') { S.tiles.clear(); S.dirty = true; } if (k === 'laneRoute') S.dirty = true; renderSettings(); }));
+  b.querySelectorAll('[data-tog]').forEach((el) => (el.onclick = async () => { const [o, k] = el.dataset.tog.split('.'); const tgt = o === 'p' ? P() : SET; tgt[k] = !tgt[k]; save(); if (k === 'keepAwake' && window.Extras) Extras.awakeSync(); if (k === 'updateCheck' && window.Extras && SET.updateCheck) await Extras.checkUpdate(false); if (k === 'hwControls') post('/api/controls', { on: SET.hwControls }); if (k === 'yardRoutes') post('/api/yards', { on: SET.yardRoutes !== false }); if (k === 'trueWidths' || k === 'smoothRoads' || k === 'roadSurfaces' || k === 'detailedRoads') { S.tiles.clear(); S.dirty = true; } if (k === 'laneRoute') S.dirty = true; renderSettings(); }));
   b.querySelectorAll('[data-seg]').forEach((el) => (el.onclick = () => {
     const [o, k] = el.dataset.seg.split('.'); (o === 'p' ? P() : SET)[k] = el.dataset.v; save(); renderSettings();
     if (k === 'layout' && window.CP) CP.relayout();
@@ -1280,6 +1339,55 @@ function guessedLines(detail, curves) {
     if (any) d.mseg = segs; // untouched roads keep their lines as they were
   }
 }
+// a line made a few metres longer at both ends, the way it was going (simple roads: small gaps where pieces meet close up)
+function stretchEnds(p, m) {
+  const n = p.length; if (n < 4) return p;
+  const o = new Float32Array(n + 4); o.set(p, 2);
+  const a = Math.hypot(p[0] - p[2], p[1] - p[3]) || 1, b = Math.hypot(p[n - 2] - p[n - 4], p[n - 1] - p[n - 3]) || 1;
+  o[0] = p[0] + ((p[0] - p[2]) / a) * m; o[1] = p[1] + ((p[1] - p[3]) / a) * m;
+  o[n + 2] = p[n - 2] + ((p[n - 2] - p[n - 4]) / b) * m; o[n + 3] = p[n - 1] + ((p[n - 1] - p[n - 3]) / b) * m;
+  return o;
+}
+// Detailed roads (lanes, lane lines, the real road shapes) or simple ones like the game's own map (2.13.9, the default)
+const detailedRoads = () => !!P().detailedRoads;
+// Simple roads (2.13.9): junction lanes that lead nowhere (into a side road or driveway that isn't drawn) dropped, and a
+// road that stops short of the next one joined to it, so the map has no stubs sticking out and no missing pieces
+function simplifyRoads(raw, list, addLine) {
+  const endsOf = (p) => { const n = p.length; return [[p[0], p[1], p[0] - p[2], p[1] - p[3]], [p[n - 2], p[n - 1], p[n - 2] - p[n - 4], p[n - 1] - p[n - 3]]]; }; // point, pointing out
+  const len = (p) => { let L = 0; for (let i = 2; i < p.length; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return L; };
+  const roadEnds = []; for (const r of raw) if (r.pts.length >= 4) for (const e of endsOf(r.pts)) roadEnds.push({ r, x: e[0], y: e[1], ux: e[2], uy: e[3], h: (Math.max(1, r.left + r.right) * LANE_W) / 2 + 1.5 });
+  // a lane that joins a road along its side (a merge) is linked too: its end lies on the road
+  const onRoad = (x, y) => raw.some((r) => { const p = r.pts, h = (Math.max(1, r.left + r.right) * LANE_W) / 2 + 1.5; for (let k = 0; k + 3 < p.length; k += 2) { const dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[k]) * dx + (y - p[k + 1]) * dy) / L2)); if ((p[k] + t * dx - x) ** 2 + (p[k + 1] + t * dy - y) ** 2 < h * h) return true; } return false; });
+  let keep = list.filter((p) => p.length >= 4);
+  for (let pass = 0; pass < 3; pass++) {
+    const cends = []; keep.forEach((p, i) => { for (const e of endsOf(p)) cends.push([i, e[0], e[1]]); });
+    const linked = (i, x, y) => cends.some(([j, a, b]) => j !== i && (a - x) ** 2 + (b - y) ** 2 < 6.25) || roadEnds.some((E) => (E.x - x) ** 2 + (E.y - y) ** 2 < E.h * E.h) || onRoad(x, y);
+    const next = keep.filter((p, i) => len(p) >= 35 || endsOf(p).every((e) => linked(i, e[0], e[1])));
+    if (next.length === keep.length) break; keep = next;
+  }
+  const lane = { left: 0, right: 1, cls: 1, sl: 0, sr: 0 }, all = roadEnds.slice();
+  for (const p of keep) for (const e of endsOf(p)) all.push({ r: p, lane: true, x: e[0], y: e[1], ux: e[2], uy: e[3], h: LANE_W / 2 + 1 });
+  const done = new Set();
+  for (const A of all) {
+    // meets something: another end right there, or (a lane) the road it joins
+    if (all.some((B) => B.r !== A.r && (B.x - A.x) ** 2 + (B.y - A.y) ** 2 < (A.lane && !B.lane ? B.h * B.h : 6.25)) || (A.lane && onRoad(A.x, A.y))) continue;
+    const ul = Math.hypot(A.ux, A.uy) || 1, ux = A.ux / ul, uy = A.uy / ul; let best = null;
+    for (const B of all) {
+      if (B.r === A.r || done.has(B)) continue;
+      const dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy); if (d < 2.5 || d > 30) continue;
+      const bl = Math.hypot(B.ux, B.uy) || 1, vx = B.ux / bl, vy = B.uy / bl;
+      if ((dx * ux + dy * uy) < 0.85 * d || ux * vx + uy * vy > -0.7 || Math.abs(dx * uy - dy * ux) > 4) continue; // ahead, in line, facing back
+      if (!best || d < best.d) best = { B, d, vx, vy };
+    }
+    if (!best) continue;
+    done.add(A);
+    const { B, d, vx, vy } = best, pts = [];
+    for (let k = 0; k <= 8; k++) { const t = k / 8, h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2;
+      pts.push(h00 * A.x + h10 * d * ux + h01 * B.x - h11 * d * vx, h00 * A.y + h10 * d * uy + h01 * B.y - h11 * d * vy); }
+    addLine(A.lane || B.lane ? lane : A.r.left + A.r.right <= B.r.left + B.r.right ? A.r : B.r, pts);
+  }
+  return keep;
+}
 function decodeTile(level, key, data) {
   const size = S.meta.levels[level].size, [tx, ty] = key.split('_').map(Number);
   const dec = (enc) => { const o = new Float32Array(enc.length); let x = 0, y = 0; for (let i = 0; i < enc.length; i += 2) { x += enc[i]; y += enc[i + 1]; o[i] = x / 2; o[i + 1] = y / 2; } return o; };
@@ -1318,21 +1426,30 @@ function decodeTile(level, key, data) {
     const off = left && right && SET.trueWidths !== false ? off0 : 0; // a two-way road's centre gap (turn lane, painted median), map format 14
     // true width: 4.5 m lanes plus the road's own shoulders (maps built with 2.11+; older maps: typical shoulders),
     // grouped so each width is one stroke
-    const n = Math.max(1, left + right), w = Math.round((n * LANE_W + off + (SET.trueWidths === false ? (cls === 0 ? 3 : 1.2) : sl + sr)) * 2) / 2, k = `${cls}|${w}`;
+    const simple = level === 0 && !detailedRoads(); // simple roads (2.13.9): lanes only, no wide shoulders, like the game's map
+    const n = Math.max(1, left + right), w = Math.round((n * LANE_W + (simple ? Math.min(1, sl + sr) : off + (SET.trueWidths === false ? (cls === 0 ? 3 : 1.2) : sl + sr))) * 2) / 2, k = `${cls}|${w}`;
     if (!wide.has(k)) wide.set(k, { cls, w, path: new Path2D() });
-    line(pts, wide.get(k).path);
+    line(simple ? stretchEnds(pts, 3) : pts, wide.get(k).path);
     detail.push({ pts, left, right, off, cls, guess: guess || !!(flags & 1), marks: !unknown && (!(flags & 1) || lineLen(pts) > 80), sl, sr }); // long road pieces in a junction get lane lines too (2.12.10)
   }
-  if (level === 0 && SET.junctionSurfaces !== false) trimMerges(detail);
+  if (level === 0 && SET.junctionSurfaces !== false && detailedRoads()) trimMerges(detail);
   // lanes through junction pieces (maps built with 2.9.1+): one curve per lane
   const curves = { all: new Path2D(), marked: new Path2D(), n: 0, list: [] };
   const cmarks = [];
-  for (const [, marks, enc] of data.c || []) { const pts = SET.smoothRoads !== false ? smoothLine(dec(enc)) : dec(enc); line(pts, curves.all); curves.n++; curves.list.push(pts); cmarks.push(!!marks); }
-  if (level === 0 && SET.junctionSurfaces !== false && curves.n) { const m2 = splitsAsRamps(curves.list, cmarks); for (let i = 0; i < m2.length; i++) cmarks[i] = m2[i]; }
+  for (const [, marks, enc] of data.c || []) { const pts = SET.smoothRoads !== false ? smoothLine(dec(enc)) : dec(enc); curves.list.push(pts); cmarks.push(!!marks); }
+  if (level === 0 && !detailedRoads()) { // simple roads: no stubs, gaps joined
+    const kept = new Set(simplifyRoads(raw.filter((r) => !r.unknown || true), curves.list, (r, pts) => {
+      const n = Math.max(1, r.left + r.right), w = Math.round((n * LANE_W + Math.min(1, r.sl + r.sr)) * 2) / 2, k = `${r.cls}|${w}`;
+      if (!wide.has(k)) wide.set(k, { cls: r.cls, w, path: new Path2D() }); line(pts, wide.get(k).path);
+    }));
+    for (let i = curves.list.length - 1; i >= 0; i--) if (!kept.has(curves.list[i])) { curves.list.splice(i, 1); cmarks.splice(i, 1); }
+  }
+  for (const pts of curves.list) { line(level === 0 && !detailedRoads() ? stretchEnds(pts, 3) : pts, curves.all); curves.n++; }
+  if (level === 0 && SET.junctionSurfaces !== false && detailedRoads() && curves.n) { const m2 = splitsAsRamps(curves.list, cmarks); for (let i = 0; i < m2.length; i++) cmarks[i] = m2[i]; }
   curves.list.forEach((pts, i) => { if (cmarks[i]) line(pts, curves.marked); });
-  if (level === 0 && SET.junctionSurfaces !== false) { taperEnds(detail, curves.list); guessedLines(detail, curves.list); }
-  if (level === 0 && SET.junctionSurfaces !== false) curves.surf = junctionSurfaces(curves.list, cmarks, detail);
-  if (level === 0 && SET.junctionSurfaces !== false && curves.list.length) curves.dash = curveDashes(curves.list, cmarks);
+  if (level === 0 && SET.junctionSurfaces !== false && detailedRoads()) { taperEnds(detail, curves.list); guessedLines(detail, curves.list); }
+  if (level === 0 && SET.junctionSurfaces !== false && detailedRoads()) curves.surf = junctionSurfaces(curves.list, cmarks, detail);
+  if (level === 0 && SET.junctionSurfaces !== false && detailedRoads() && curves.list.length) curves.dash = curveDashes(curves.list, cmarks);
   if (curves.surf) { curves.all = new Path2D(); curves.list.forEach((pts, i) => { if (!curves.surf.used.has(i)) line(pts, curves.all); }); } // the crossroads' own lanes are its surface now
   // bridges and overpasses (maps built with 2.12+): drawn last, on top of what they cross
   const bridges = [];
@@ -1679,7 +1796,7 @@ function drawTiles(C) {
     const px = (cls, ln) => Math.max([4, 3.2, 2.6, 1.8][cls], (Math.max(1, ln) * 3.6 + (cls === 0 ? 4 : 1)) / mpp);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     const minPx = [4, 3.2, 2.6, 1.8];
-    const lanesOn = L === 0 && P().laneDetail && shown('zLanes');
+    const lanesOn = L === 0 && detailedRoads() && shown('zLanes'), simpleNear = L === 0 && !detailedRoads() && shown('zLanes'); // simple roads (2.13.9): asphalt grey up close, no lanes
     const k = lanesOn ? Math.max(1, Math.min(4, Math.round((5 * mpp / LANE_W) * 4) / 4)) : 1; // keep lanes at least ~5 px wide
     const surfOn = lanesOn && k === 1, sf = (t) => surfOn && t.surf; // road surfaces (2.13.0): only at real lane size
     for (const casing of [true, false]) for (let cls = 3; cls >= 0; cls--) for (const t of tiles) {
@@ -1691,7 +1808,7 @@ function drawTiles(C) {
       }
       if (cls === 1 && t.curves) { // junction lanes: one lane wide each, under the roads of their class
         const w = lanesOn ? LANE_W * k + 0.6 : Math.max(minPx[1], LANE_W / mpp) * mpp;
-        ctx.lineCap = 'round'; ctx.strokeStyle = lanesOn ? (casing ? C.asphalt[1] : C.asphalt[0]) : casing ? C.casing[1] : C.road[1]; // round ends: one curve runs into the next without notches (2.12.12)
+        ctx.lineCap = 'round'; ctx.strokeStyle = lanesOn || simpleNear ? (casing ? C.asphalt[1] : C.asphalt[0]) : casing ? C.casing[1] : C.road[1]; // round ends: one curve runs into the next without notches (2.12.12)
         ctx.lineWidth = casing ? w + 2 * mpp : w; ctx.stroke(t.curves.all);
         if (t.curves.surf) { if (casing) { ctx.lineJoin = 'round'; ctx.lineWidth = 2 * mpp; ctx.stroke(t.curves.surf.fill); } ctx.fillStyle = ctx.strokeStyle; ctx.fill(t.curves.surf.fill); } // the crossroads as one surface
       }
@@ -1701,7 +1818,7 @@ function drawTiles(C) {
         continue;
       }
       if (t.wide) { // full-detail tile: every road at its real width
-        ctx.strokeStyle = casing ? C.casing[cls] : C.road[cls];
+        ctx.strokeStyle = simpleNear ? (casing ? C.asphalt[1] : C.asphalt[0]) : casing ? C.casing[cls] : C.road[cls];
         for (const g of t.wide) { if (g.cls !== cls) continue; const w = Math.max(minPx[cls], g.w / mpp); ctx.lineWidth = (casing ? w + 2 : w) * mpp; ctx.stroke(g.path); }
         continue;
       }
@@ -1753,15 +1870,17 @@ function drawBridges(C, tiles, lanesOn, k, minPx) {
   if (!list.length) return;
   list.sort((p, q) => p[0] - q[0]);
   const mpp = S.view.mpp, a = lanesOn ? Math.min(1, (zoomPct(mpp) - SET.zLanes) / 3 + 0.35) : 1;
+  const simpleNear = !lanesOn && mpp < 5 && !detailedRoads() && shown('zLanes'); // simple roads up close: the deck in asphalt grey too
   ctx.lineCap = 'butt';
   for (const [, t, b] of list) {
     ctx.setTransform(...viewMatrix(t.ox, t.oy));
     const real = SET.trueWidths !== false, sh = real ? b.sl + b.sr : (b.cls === 0 ? 3 : 1.2);
-    const fills = lanesOn ? laneMarks(b.lt, k).fill : [{ path: b.path, w: Math.max(minPx[b.cls] * mpp, b.w + sh) }];
+    const fills = lanesOn ? laneMarks(b.lt, k).fill : [{ path: b.path, w: Math.max(minPx[b.cls] * mpp, b.w + (simpleNear ? Math.min(1, sh) : sh)) }];
+    ctx.lineCap = simpleNear ? 'round' : 'butt'; // simple roads: a bridge is just more road, joined smoothly to the rest
     for (const g of fills) {
-      ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = g.w + 7 * mpp; ctx.stroke(g.path);
-      ctx.strokeStyle = C.casing[b.cls]; ctx.lineWidth = g.w + 3.5 * mpp; ctx.stroke(g.path);
-      ctx.strokeStyle = lanesOn ? C.asphalt[0] : C.road[b.cls]; ctx.lineWidth = g.w; ctx.stroke(g.path);
+      if (!simpleNear) { ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = g.w + 7 * mpp; ctx.stroke(g.path); }
+      if (!simpleNear) { ctx.strokeStyle = C.casing[b.cls]; ctx.lineWidth = g.w + 3.5 * mpp; ctx.stroke(g.path); } // simple roads: no deck edge, the bridge blends into the road
+      ctx.strokeStyle = lanesOn || simpleNear ? C.asphalt[0] : C.road[b.cls]; ctx.lineWidth = g.w; ctx.stroke(g.path);
     }
     if (!lanesOn) continue;
     const m = laneMarks(b.lt, k);
@@ -2064,7 +2183,7 @@ function drawRoute() {
   const [tx, ty] = w2g(S.view.tx ?? r.xs[idx], S.view.ty ?? r.ys[idx]); ctx.moveTo(tx, ty);
   let lx = tx, ly = ty;
   const lk = S.view.mpp < 5 ? Math.max(1, Math.min(4, Math.round((5 * S.view.mpp / LANE_W) * 4) / 4)) : 1; // lanes drawn k times wider (as in drawTiles)
-  const lane = P().laneDetail && shown('zLanes') ? laneRoute(r, idx, lk) : laneRoute(r, idx, 1), D0 = straightJogs(lane ? lane.draw : r.draw);
+  const lane = detailedRoads() && shown('zLanes') ? laneRoute(r, idx, lk) : laneRoute(r, idx, 1), D0 = straightJogs(lane ? lane.draw : r.draw);
   let bandK = -1;
   if (D0) { // the smooth line: skip the part of the current piece that's already behind the truck
     const D = D0, ax = r.xs[idx], ay = r.ys[idx], bx = r.xs[Math.min(r.n - 1, idx + 1)], by = r.ys[Math.min(r.n - 1, idx + 1)];
