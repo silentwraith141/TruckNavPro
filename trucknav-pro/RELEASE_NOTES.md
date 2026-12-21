@@ -8,6 +8,14 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.14.3
+Run Update so the background helper gets the change.
+- **Everything closes after the game.** About a minute after ATS or ETS2 closes, the background helper now also closes
+  the TruckNav Pro window on your PC and stops TruckNav Pro however it was started (also when Setup started it after an
+  Update); the next game starts it again. MOZA Pit House and SimHub are closed too when they were opened for the game,
+  also after the helper was restarted mid-game, as an Update does. Ones you had open yourself before the game are still
+  left alone.
+
 ## New in 2.14.2
 - **Place names in their own language.** Names written in another alphabet, like Ηράκλειο or София, are no longer read
   out letter by letter. They're said by a voice for that language when your device has one (Greek, Bulgarian, Russian,

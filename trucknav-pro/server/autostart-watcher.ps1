@@ -51,7 +51,7 @@ function SimHub-Start($cfg) {
   }
   if (-not (Test-SimHubExe $exe)) { Log 'SimHub: program not found - run enable-simhub.bat again'; return }
   $name = [IO.Path]::GetFileNameWithoutExtension($exe)
-  if (Get-Process -Name $name -ErrorAction SilentlyContinue) { $sh.ours = $false; Log 'SimHub was already open: leaving it alone'; return }
+  if (Get-Process -Name $name -ErrorAction SilentlyContinue) { $sh.ours = -not $script:shMine; if ($script:shMine) { Log 'SimHub was already open before the game: leaving it alone' } else { Log 'SimHub already open for the game: will close it after' }; return }
   try { [void](Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru -ErrorAction Stop); $sh.ours = $true; Log 'game detected: started SimHub' }
   catch { Log "SimHub could not start: $($_.Exception.Message)" }
 }
@@ -67,17 +67,72 @@ function SimHub-Stop($cfg) {
   $sh.handled = $false; $sh.ours = $false
 }
 
+# The TruckNav Pro window on this PC (2.14.3): the Edge / Chrome app window titled exactly "TruckNav Pro" (a normal
+# browser tab is named "TruckNav Pro - ..." and is left alone). Closed after the game, with TruckNav Pro itself.
+function Close-AppWindow {
+  try {
+    if (-not ('TnpWin' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class TnpWin {
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static int Close(string title, int[] pids) {
+    var set = new HashSet<uint>(); foreach (var p in pids) set.Add((uint)p);
+    int n = 0;
+    EnumWindows(delegate (IntPtr h, IntPtr p) {
+      if (!IsWindowVisible(h)) return true;
+      var sb = new StringBuilder(256); GetWindowText(h, sb, 256);
+      if (sb.ToString() != title) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (!set.Contains(pid)) return true;
+      PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); n++; return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+'@
+    }
+    $pids = @(Get-Process -Name 'msedge', 'chrome' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if (-not $pids.Count) { return 0 }
+    return [TnpWin]::Close('TruckNav Pro', [int[]]$pids)
+  } catch { return 0 }
+}
+# every TruckNav Pro server running (by its command line): started by this helper, by Setup after an Update, or by hand
+function Stop-AllServers {
+  $n = 0
+  foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'server[\\/]server\.mjs' })) {
+    $t = $p.ProcessId; $par = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue
+    if ($par -and $par.Name -eq 'cmd.exe') { $t = $par.ProcessId }
+    & taskkill.exe /PID $t /T /F 2>$null | Out-Null; $n++
+  }
+  return $n
+}
+$exeName = { param($path) if ($path) { [IO.Path]::GetFileNameWithoutExtension([string]$path) } else { '' } }
+
 Log "helper started (app folder: $root)"
-$server = $null; $goneSince = $null
+$server = $null; $goneSince = $null; $gameSession = $false
 $mozaProc = $null; $mozaOurs = $false; $mozaHandled = $false
+# MOZA / SimHub you had open yourself before the game started are left alone after it (2.14.3: decided by what was
+# open while no game was running, so a helper restarted mid-game, like after an Update, still closes what it opened)
+$mozaMine = $false; $shMine = $false
 
 while ($true) {
   $cfg = Get-Cfg
   $game = Get-Process -Name 'amtrucks', 'eurotrucks2' -ErrorAction SilentlyContinue
   $ours = ($server -ne $null) -and (-not $server.HasExited)
 
+  if (-not $game -and -not $gameSession) {
+    $mn = & $exeName $cfg.mozaPath; $sn = & $exeName $cfg.simhubPath
+    $mozaMine = [bool]($mn -and (Get-Process -Name $mn -ErrorAction SilentlyContinue))
+    $shMine = [bool]($sn -and (Get-Process -Name $sn -ErrorAction SilentlyContinue))
+  }
   if ($game) {
-    $goneSince = $null
+    $goneSince = $null; $gameSession = $true
     # TruckNav Pro (unless it is already running: ours, or started by hand)
     if ($cfg.trucknav -and -not $ours -and -not (Test-PortInUse)) {
       $server = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'title TruckNav Pro && node server\server.mjs' `
@@ -98,7 +153,7 @@ while ($true) {
       if (-not (Test-PitHouseExe $exe)) { Log 'MOZA Pit House: program not found - run enable-moza.bat again' }
       else {
         $name = [IO.Path]::GetFileNameWithoutExtension($exe)
-        if (Get-Process -Name $name -ErrorAction SilentlyContinue) { $mozaOurs = $false; Log 'MOZA Pit House was already open: leaving it alone' }
+        if (Get-Process -Name $name -ErrorAction SilentlyContinue) { $mozaOurs = -not $mozaMine; if ($mozaMine) { Log 'MOZA Pit House was already open before the game: leaving it alone' } else { Log 'MOZA Pit House already open for the game: will close it after' } }
         else {
           try {
             $mozaProc = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru -ErrorAction Stop
@@ -109,10 +164,13 @@ while ($true) {
     }
     if ($cfg.simhub -and -not $sh.handled) { SimHub-Start $cfg }
   }
-  elseif ($ours -or $mozaHandled -or $sh.handled) {
+  elseif ($ours -or $mozaHandled -or $sh.handled -or $gameSession) {
     if ($goneSince -eq $null) { $goneSince = Get-Date }
     elseif (((Get-Date) - $goneSince).TotalSeconds -gt $grace) {
-      if ($ours) { & taskkill.exe /PID $server.Id /T /F | Out-Null; $server = $null; Log 'game closed: stopped TruckNav Pro' }
+      if ($cfg.trucknav) { # TruckNav Pro and its window (2.14.3), however it was started; the next game starts it again
+        $w = Close-AppWindow; $k = Stop-AllServers; $server = $null
+        if ($w -or $k) { Log "game closed: stopped TruckNav Pro$(if ($w) { ' and closed its window' })" }
+      } elseif ($ours) { & taskkill.exe /PID $server.Id /T /F | Out-Null; $server = $null; Log 'game closed: stopped TruckNav Pro' }
       if ($mozaOurs -and $cfg.mozaClose -and $cfg.mozaPath) {
         $name = [IO.Path]::GetFileNameWithoutExtension([string]$cfg.mozaPath)
         $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
@@ -123,7 +181,7 @@ while ($true) {
         if (Get-Process -Name $name -ErrorAction SilentlyContinue) { Log 'game closed: could not close MOZA Pit House' } else { Log 'game closed: closed MOZA Pit House' }
       }
       if ($sh.handled) { SimHub-Stop $cfg }
-      $mozaHandled = $false; $mozaOurs = $false; $mozaProc = $null; $goneSince = $null
+      $mozaHandled = $false; $mozaOurs = $false; $mozaProc = $null; $goneSince = $null; $gameSession = $false
     }
   }
   Start-Sleep -Seconds $tick
