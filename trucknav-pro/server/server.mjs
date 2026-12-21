@@ -314,6 +314,7 @@ function applyGameRoute() {
   if (Date.now() - groute.lastBuild < 1500) return;
   const m = getMap(tele.game);
   if (!m || !tele.sdk) return;
+  if (!(tele.x || tele.y)) return; // 2.13.9: wait for where the truck is (just after starting, the game hasn't said yet)
   { // the game re-sends its route as you drive: keep ours when it still goes to the same place and we're on it (no new route, no repeated prompts)
     const last = groute.items[groute.items.length - 1];
     // 2.13.8: and only when it still goes the same way. Before, the same end point was enough, so a stop added in game

@@ -30,6 +30,10 @@ Run Update with the game closed, so the new GPS plugin is installed. Update also
   line over the water, there's no more "Make a U-turn" as you drive off the boat, and the route carries on from the
   far port. The game's own route over a ferry is now followed past the crossing too (before, it stopped at the second
   port).
+- **Update closes the TruckNav Pro window.** The window on your PC is closed while Update replaces the app and opened
+  again with the new version when it starts, instead of staying open on the old one.
+- **Starting TruckNav Pro in the middle of a trip.** The game keeps its route from where it was planned, so after a
+  ferry or a restart the route could lead you all the way back to that point first. It now starts from where you are.
 - **Straighter route line through merges.** The blue line no longer zig-zags or hooks back where the map's lines jog
   sideways at a merge: small sideways steps on a straight stretch are eased into a smooth curve.
 

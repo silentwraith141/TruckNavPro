@@ -21,7 +21,12 @@ for (let s = 0; s < 2 * N; s++) { off[s] = to.length; for (const t of adj.get(s)
 off[2 * N] = to.length;
 const md = { x: Float32Array.from(xs), y: Float32Array.from(ys), off, to: Uint32Array.from(to), dist: Float32Array.from(dist), dur: Float32Array.from(dur), flags: Uint8Array.from(flags), rb: new Map(), lanes: new Map(), rot: null, places: { cities: [city] },
   near(x, y, r) { const o = []; for (let i = 0; i < N; i++) { const d = Math.hypot(xs[i] - x, ys[i] - y); if (d <= r) o.push([i, d]); } return o.sort((p, q) => p[1] - q[1]); } };
-const router = { edgeBetween: (s, t) => { for (let e = md.off[s]; e < md.off[s + 1]; e++) if (md.to[e] === t) return e; return -1; },
+const router = {
+  startStates(x, y, hx, hy) { const [i] = md.near(x, y, 400)[0] || []; if (i == null) return []; const out = [];
+    for (let s = i * 2; s <= i * 2 + 1; s++) for (let e = md.off[s]; e < md.off[s + 1]; e++) { const j = md.to[e] >> 1; if ((xs[j] - xs[i]) * hx + (ys[j] - ys[i]) * hy > 0) out.push([s, 0]); }
+    return out; },
+  pieceUnder: () => null, withPiece: (st) => st,
+  edgeBetween: (s, t) => { for (let e = md.off[s]; e < md.off[s + 1]; e++) if (md.to[e] === t) return e; return -1; },
   search(starts, targets) { // breadth-first, enough for this little map
     const prev = new Map(starts.map(([s]) => [s, -1])), q = starts.map(([s]) => s);
     while (q.length) { const s = q.shift(); if (targets.has(s >> 1)) { const st = [s]; let p = prev.get(s); while (p >= 0) { st.unshift(p); p = prev.get(p); } return { states: st }; }
@@ -53,4 +58,7 @@ const nodes = G.route ? G.route.nodes : [];
 check(new Set(nodes).size === nodes.length, 'never passes the same point twice (no turning back at the landing)');
 check(G.route && G.route.maneuvers.some((m) => m.type === 'ferry'), 'says to take the ferry');
 
+console.log('3. TruckNav Pro started after the crossing: the game\'s route still begins back at port A');
+const H = buildGameRoute(md, router, items, () => ({ label: 'Portville' }), { x: 4921, y: -4250, hx: 0, hy: -1 });
+check(!H.error && H.route && H.route.ys[0] <= -4100 && !H.route.maneuvers.some((m) => m.type === 'ferry' || m.type === 'uturn'), 'starts where you are, going on (not back to port A and over the water again)');
 console.log(fails ? `${fails} FAILED` : 'all passed');

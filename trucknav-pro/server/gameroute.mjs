@@ -31,6 +31,21 @@ export function decodeItems(b64, n) {
 // on it from the first metre instead of "off route" and replanned without the game's pins and stops.
 export function buildGameRoute(md, router, items, labelFor, truck = null) {
   if (items.length < 2) return { error: 'Game route is empty' };
+  // The game keeps its route from where it was planned (2.13.9): after a ferry, or when TruckNav Pro starts in the middle
+  // of a trip, the first points can be far behind you. Start from the part of the game's route you're on, going your way,
+  // instead of driving back to its first point.
+  if (truck && Number.isFinite(truck.x) && (truck.x || truck.y)) {
+    let best = -1, bd = 60;
+    for (let k = 0; k < items.length - 1; k++) {
+      const a = items[k], c = items[k + 1], dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy);
+      if (L < 0.5 || L > 3000) continue; // no ferry crossings
+      const t = Math.max(0, Math.min(1, ((truck.x - a.x) * dx + (truck.y - a.y) * dy) / (L * L))), d = Math.hypot(a.x + dx * t - truck.x, a.y + dy * t - truck.y);
+      const way = Math.hypot(truck.hx || 0, truck.hy || 0) > 0.5 ? (dx * truck.hx + dy * truck.hy) / L : 1;
+      if (way < 0.3 && d > 6) continue; // the other way along the same road (the route coming back past you)
+      if (d < bd) { bd = d; best = k + 1; } // its next point, ahead of you (the start of the route joins you to it)
+    }
+    if (best > 0 && best < items.length - 1) items = items.slice(best);
+  }
   // 1. game nodes -> TruckNav Pro graph nodes (same map data, so positions agree to within a metre)
   const seq = [];
   let matched = 0;

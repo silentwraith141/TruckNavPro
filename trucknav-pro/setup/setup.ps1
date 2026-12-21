@@ -98,6 +98,48 @@ function Get-RunningVersion {
   try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:$AppPort/api/ping" -TimeoutSec 2; if ($r.app -eq 'TruckNav Pro') { return [string]$r.version } } catch {}
   return $null
 }
+# The TruckNav Pro window on this PC (an Edge or Chrome app window, titled like the page): Update closes it while it
+# replaces the app, and opens it again afterwards. Only a window titled exactly "TruckNav Pro" (a normal browser tab is
+# named "TruckNav Pro - ..." and is left alone, with the rest of that browser window).
+function Close-AppWindow {
+  if ($Test -or -not $IsWin) { return 0 }
+  try {
+    if (-not ('TnpWin' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class TnpWin {
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static int Close(string title, int[] pids) {
+    var set = new HashSet<uint>(); foreach (var p in pids) set.Add((uint)p);
+    int n = 0;
+    EnumWindows(delegate (IntPtr h, IntPtr p) {
+      if (!IsWindowVisible(h)) return true;
+      var sb = new StringBuilder(256); GetWindowText(h, sb, 256);
+      if (sb.ToString() != title) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (!set.Contains(pid)) return true;
+      PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); n++; return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+'@
+    }
+    $pids = @(Get-Process -Name 'msedge', 'chrome' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if (-not $pids.Count) { return 0 }
+    return [TnpWin]::Close('TruckNav Pro', [int[]]$pids)
+  } catch { return 0 }
+}
+function Open-AppWindow {
+  if ($Test -or -not $IsWin) { return }
+  $l = Join-Path $HomeDir 'TruckNav Pro window.lnk'
+  if (Test-Path $l) { Start-Process explorer.exe "`"$l`"" } else { Start-Process explorer.exe "http://localhost:$AppPort/" }
+}
 function Stop-Server {
   if ($Test) { $f = Join-Path $TempDir 'tnp-test-server.pid'; if (Test-Path $f) { try { Stop-Process -Id ([int](Get-Content $f)) -Force } catch {}; Remove-Item $f -Force }; return }
   $conn = Get-NetTCPConnection -LocalPort $AppPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -651,7 +693,7 @@ function New-UpdateJob($o) {
     (New-Step 'Unpack the new version' 3 { if (-not $script:U.zip) { return 'skip: already unpacked' }; $script:U.src = Unpack-UpdateZip $script:U.zip; 'Unpacked' }),
     (New-Step 'Check the new version' 1 { $v = Get-Version $script:U.src; $c = Get-Version $script:U.inst; "Updating from $c to $v" }),
     (New-Step 'Pause the background helper' 2 { Stop-Helper; 'ok' }),
-    (New-Step 'Stop TruckNav Pro' 3 { if (-not $script:U.wasRunning) { return 'skip: it was not running' }; Stop-Server; 'Stopped (the game keeps running)' }),
+    (New-Step 'Stop TruckNav Pro' 3 { $script:U.closedWindow = ((Close-AppWindow) -gt 0); $w = $(if ($script:U.closedWindow) { ', its window closed' } else { '' }); if (-not $script:U.wasRunning) { if ($w) { return 'Closed its window' }; return 'skip: it was not running' }; Stop-Server; "Stopped$w (the game keeps running)" }),
     (New-Step 'Copy the new files' 6 { Copy-AppFilesStep $script:U.src $script:U.inst }),
     (New-Step 'Check your maps' 1 {
       # decided now, with the new version in place: which maps need new details (or a full rebuild if asked)
@@ -694,6 +736,7 @@ function New-UpdateJob($o) {
       if ($script:U.helper.watcher -and $script:U.helper.trucknav -and (Test-GameRunning)) { Set-Content -Path (Join-Path $HomeDir 'skip-browser-once') -Value '1'; for ($i = 0; $i -lt 40 -and -not (Test-ServerRunning); $i++) { Start-Sleep -Milliseconds 250 } }
       if (-not (Test-ServerRunning)) { Start-Server $script:U.inst -NoBrowser; for ($i = 0; $i -lt 40 -and -not (Test-ServerRunning); $i++) { Start-Sleep -Milliseconds 250 } }
       if ((Test-ServerRunning) -and (Get-RunningVersion) -and (Get-RunningVersion) -ne $newV) { Stop-Server; Start-Server $script:U.inst -NoBrowser; for ($i = 0; $i -lt 40 -and -not (Test-ServerRunning); $i++) { Start-Sleep -Milliseconds 250 } }
+      if ((Test-ServerRunning) -and $script:U.closedWindow) { Open-AppWindow; return "Running $newV, its window opened again. The iPad reloads by itself." }
       if (Test-ServerRunning) { "Running $newV. The iPad reloads by itself." } else { throw 'TruckNav Pro did not start. Start it with the desktop shortcut.' }
     }),
     (New-Step 'Finish' 1 { $i = Read-Json (Join-Path $HomeDir 'install.json'); Write-Json (Join-Path $HomeDir 'install.json') ([ordered]@{ dir = $script:U.inst; version = (Get-Version $script:U.inst); installedAt = $(if ($i) { $i.installedAt } else { (Get-Date).ToString('s') }); updatedAt = (Get-Date).ToString('s') }); 'Done' })
