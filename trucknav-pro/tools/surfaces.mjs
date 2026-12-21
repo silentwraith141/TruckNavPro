@@ -29,9 +29,9 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 5; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11)
+export const SURFACE_VERSION = 6; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.0): lane stubs that lead nowhere left out (rule 12), spikes rounded off more
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
-const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.0, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
+const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.6, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
 const SC = 100; // Clipper works in whole numbers: centimetres
 
@@ -219,10 +219,24 @@ function smoothOutline(paths) {
   return o;
 }
 
+// rule 12 (2.14.0, map surfaces 6): a junction lane shorter than 35 m that leads nowhere (into a side road or driveway
+// the map doesn't have) is left out: it made a stub or a block sticking out of the road
+function dropStubs(pieces) {
+  for (let pass = 0; pass < 3; pass++) {
+    const G = 4, grid = new Map(); const key = (x, y) => Math.floor(x / G) * 1e6 + Math.floor(y / G);
+    pieces.forEach((pc, i) => { const p = pc.pts, n = p.length; for (const [x, y] of [[p[0], p[1]], [p[n - 2], p[n - 1]]]) { const k = key(x, y); let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(i, x, y); } });
+    const meets = (i, x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const arr = grid.get(key(x, y) + a * 1e6 + b); if (arr) for (let q = 0; q < arr.length; q += 3) if (arr[q] !== i && (arr[q + 1] - x) ** 2 + (arr[q + 2] - y) ** 2 < 6.25) return true; } return false; };
+    const onRoad = (x, y) => pieces.some((pc) => { if (!pc.road) return false; const p = pc.pts; for (let k = 0; k + 3 < p.length; k += 2) { const dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[k]) * dx + (y - p[k + 1]) * dy) / L2)), lat = ((x - p[k]) * -dy + (y - p[k + 1]) * dx) / Math.sqrt(L2); if ((p[k] + t * dx - x) ** 2 + (p[k + 1] + t * dy - y) ** 2 < 400 && lat >= pc.lo - 1.5 && lat <= pc.hi + 1.5) return true; } return false; });
+    const keep = pieces.filter((pc, i) => { if (pc.road || pc.cross) return true; const p = pc.pts, n = p.length; if (lenOf(p) >= 35) return true; return [[p[0], p[1]], [p[n - 2], p[n - 1]]].every(([x, y]) => meets(i, x, y) || onRoad(x, y)); });
+    if (keep.length === pieces.length) return pieces;
+    pieces = keep;
+  }
+  return pieces;
+}
 // ---- the surface of one tile
 export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
   const ox = tx * size, oy = ty * size, box = [ox - MARGIN, oy - MARGIN, ox + size + MARGIN, oy + size + MARGIN];
-  const pieces = gather(getTile, tx, ty, size, box, offs);
+  const pieces = dropStubs(gather(getTile, tx, ty, size, box, offs));
   if (!pieces.length) return null;
   const polys = [], kinds = []; // kinds: for the debug view only
   // the ends of the pieces: point, direction into the piece, extents in that direction's frame

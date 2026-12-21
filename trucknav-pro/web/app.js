@@ -1395,7 +1395,7 @@ function decodeTile(level, key, data) {
   const line = (pts, p) => { p.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i], pts[i + 1]); };
   const group = (arr) => { const m = new Map(); for (const [color, z, enc] of arr) { const k = `${z}|${color}`; if (!m.has(k)) m.set(k, { z, color, path: new Path2D() }); poly(dec(enc), m.get(k).path); } return [...m.values()]; };
   const roads = [new Path2D(), new Path2D(), new Path2D(), new Path2D()], lanes = [0, 0, 0, 0], counts = [0, 0, 0, 0];
-  const detail = [], wide = new Map();
+  const detail = [], wide = new Map(), simpleLater = [];
   const raw = [];
   for (let [cls, ln, enc, left, right, flags, shL, shR, off] of data.r || []) {
     const pts = level === 0 && SET.smoothRoads !== false ? smoothLine(dec(enc)) : dec(enc); line(pts, roads[cls]); lanes[cls] += Math.max(1, ln); counts[cls]++;
@@ -1428,8 +1428,8 @@ function decodeTile(level, key, data) {
     // grouped so each width is one stroke
     const simple = level === 0 && !detailedRoads(); // simple roads (2.13.9): lanes only, no wide shoulders, like the game's map
     const n = Math.max(1, left + right), w = Math.round((n * LANE_W + (simple ? Math.min(1, sl + sr) : off + (SET.trueWidths === false ? (cls === 0 ? 3 : 1.2) : sl + sr))) * 2) / 2, k = `${cls}|${w}`;
-    if (!wide.has(k)) wide.set(k, { cls, w, path: new Path2D() });
-    line(simple ? stretchEnds(pts, 3) : pts, wide.get(k).path);
+    if (!wide.has(k)) wide.set(k, { cls, w, path: new Path2D(), caps: new Path2D() });
+    if (simple) simpleLater.push({ pts, g: wide.get(k), h: (n * LANE_W) / 2 + 1.5 }); else line(pts, wide.get(k).path);
     detail.push({ pts, left, right, off, cls, guess: guess || !!(flags & 1), marks: !unknown && (!(flags & 1) || lineLen(pts) > 80), sl, sr }); // long road pieces in a junction get lane lines too (2.12.10)
   }
   if (level === 0 && SET.junctionSurfaces !== false && detailedRoads()) trimMerges(detail);
@@ -1440,9 +1440,26 @@ function decodeTile(level, key, data) {
   if (level === 0 && !detailedRoads()) { // simple roads: no stubs, gaps joined
     const kept = new Set(simplifyRoads(raw.filter((r) => !r.unknown || true), curves.list, (r, pts) => {
       const n = Math.max(1, r.left + r.right), w = Math.round((n * LANE_W + Math.min(1, r.sl + r.sr)) * 2) / 2, k = `${r.cls}|${w}`;
-      if (!wide.has(k)) wide.set(k, { cls: r.cls, w, path: new Path2D() }); line(pts, wide.get(k).path);
+      if (!wide.has(k)) wide.set(k, { cls: r.cls, w, path: new Path2D(), caps: new Path2D() }); line(pts, wide.get(k).caps); // a joining piece: round at both ends
     }));
     for (let i = curves.list.length - 1; i >= 0; i--) if (!kept.has(curves.list[i])) { curves.list.splice(i, 1); cmarks.splice(i, 1); }
+    // a road end where a junction's lanes take over: cut square (the lanes carry on from its full width), so no round
+    // knob of road sticks out where the lanes split away; every other end: a little longer and rounded, so pieces meet
+    const cEnds = []; for (const q of curves.list) { const m = q.length; cEnds.push(q[0], q[1], q[m - 2], q[m - 1]); }
+    const rEnds = []; for (const { pts } of simpleLater) { const m = pts.length; rEnds.push(pts[0], pts[1], pts[m - 2], pts[m - 1]); }
+    const near = (arr, x, y, r) => { for (let i = 0; i < arr.length; i += 2) if ((arr[i] - x) ** 2 + (arr[i + 1] - y) ** 2 < r * r) return true; return false; };
+    for (const { pts, g, h } of simpleLater) {
+      const m = pts.length; if (m < 4) continue;
+      const toLanes = (x, y) => near(cEnds, x, y, h) && rEnds.filter((v, i) => i % 2 === 0 && (v - x) ** 2 + (rEnds[i + 1] - y) ** 2 < 6.25).length < 2; // lanes there, no other road
+      const sq0 = toLanes(pts[0], pts[1]), sq1 = toLanes(pts[m - 2], pts[m - 1]);
+      // where lanes take over: the road stops half its width short, so its round end finishes right where the lanes
+      // start (no knob past them, no square corners); elsewhere a few metres longer, so pieces meet
+      const st = stretchEnds(pts, 3), cut = Math.min(g.w / 2, lineLen(pts) / 3), q = Array.from(pts);
+      const pull = (e) => { const k = e ? q.length - 2 : 0, j = e ? q.length - 4 : 2, L = Math.hypot(q[j] - q[k], q[j + 1] - q[k + 1]); if (L < 0.2) return; const f = Math.min(cut, L - 0.1) / L; q[k] += (q[j] - q[k]) * f; q[k + 1] += (q[j + 1] - q[k + 1]) * f; };
+      if (sq0) pull(0); else q.unshift(st[0], st[1]);
+      if (sq1) pull(1); else q.push(st[st.length - 2], st[st.length - 1]);
+      line(q, g.caps);
+    }
   }
   for (const pts of curves.list) { line(level === 0 && !detailedRoads() ? stretchEnds(pts, 3) : pts, curves.all); curves.n++; }
   if (level === 0 && SET.junctionSurfaces !== false && detailedRoads() && curves.n) { const m2 = splitsAsRamps(curves.list, cmarks); for (let i = 0; i < m2.length; i++) cmarks[i] = m2[i]; }
@@ -1819,7 +1836,7 @@ function drawTiles(C) {
       }
       if (t.wide) { // full-detail tile: every road at its real width
         ctx.strokeStyle = simpleNear ? (casing ? C.asphalt[1] : C.asphalt[0]) : casing ? C.casing[cls] : C.road[cls];
-        for (const g of t.wide) { if (g.cls !== cls) continue; const w = Math.max(minPx[cls], g.w / mpp); ctx.lineWidth = (casing ? w + 2 : w) * mpp; ctx.stroke(g.path); }
+        for (const g of t.wide) { if (g.cls !== cls) continue; const w = Math.max(minPx[cls], g.w / mpp); ctx.lineWidth = (casing ? w + 2 : w) * mpp; if (simpleNear && g.caps) { ctx.lineCap = 'butt'; ctx.stroke(g.path); ctx.lineCap = 'round'; ctx.stroke(g.caps); } else ctx.stroke(g.path); }
         continue;
       }
       const w = px(cls, t.lanes[cls]); ctx.lineWidth = (casing ? w + 2 : w) * mpp; ctx.strokeStyle = casing ? C.casing[cls] : C.road[cls]; ctx.stroke(t.roads[cls]);
