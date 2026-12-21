@@ -19,6 +19,17 @@ Run Update with the game closed, so the new GPS plugin is installed. Update also
   junction: the lanes reach out to the edges of the roads they join, so there are no notches or steps where a road
   meets a junction, two ramps merge into one in a clean Y, and gaps between junction pieces in the same lane are
   filled. The whole outline is then smoothed over a few metres, which also tidies up crossroads and road ends.
+- **Junction pieces between two roads filled in smoothly.** Where a road changes width, drops a lane or a ramp leaves
+  or joins through a junction piece, the road now runs smoothly from one road's edges to the other's instead of
+  pinching in the middle.
+- **Your own road edits.** Changes drawn in the separate TruckNav Road Editor are saved with your map
+  (`road-edits.json` in the map folder) and drawn into the road surfaces: added and removed road, lines cleared and
+  white lines painted. They stay through map refreshes and Updates.
+- **Ferries.** Routes over the water now work all the way: at the port you get "Take the ferry to Heraklion" (card,
+  turn list and voice), and it stays the next step while you wait for the boat. The crossing is drawn as a straight
+  line over the water, there's no more "Make a U-turn" as you drive off the boat, and the route carries on from the
+  far port. The game's own route over a ferry is now followed past the crossing too (before, it stopped at the second
+  port).
 - **Straighter route line through merges.** The blue line no longer zig-zags or hooks back where the map's lines jog
   sideways at a merge: small sideways steps on a straight stretch are eased into a smooth curve.
 

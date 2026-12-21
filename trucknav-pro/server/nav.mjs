@@ -56,10 +56,12 @@ export function buildRoute(md, router, states, dest) {
   const xs = new Float64Array(n), ys = new Float64Array(n);
   const cumD = new Float64Array(n), cumT = new Float64Array(n);
   const speed = new Float32Array(n); // speed of edge arriving at i
+  const ferryIn = new Uint8Array(n); // 2.13.9: the piece arriving at i is a ferry (or train) crossing
   for (let i = 0; i < n; i++) {
     xs[i] = md.x[nodes[i]]; ys[i] = md.y[nodes[i]];
     if (i > 0) {
       const e = router.edgeBetween(states[i - 1], states[i]);
+      if (e >= 0 && md.flags && md.flags[e] & 1) ferryIn[i] = 1;
       const d = e >= 0 && md.dist[e] > 0 ? md.dist[e] : Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
       const t = e >= 0 ? md.dur[e] : d / 15;
       cumD[i] = cumD[i - 1] + d; cumT[i] = cumT[i - 1] + t;
@@ -134,6 +136,12 @@ export function buildRoute(md, router, states, dest) {
     return bearing(xs[j], ys[j], xs[j + 1], ys[j + 1]);
   };
   const maneuvers = [];
+  // Ferries (2.13.9): a crossing is one straight piece from port to port, kilometres long. No turns are worked out across
+  // it (the way off the boat would measure against the line over the water: "make a U-turn" at the far port); instead
+  // one "Take the ferry to ..." at the port where you board.
+  const ferries = []; // [board index, land index]
+  for (let i = 1; i < n; i++) if (ferryIn[i]) { if (ferries.length && ferries[ferries.length - 1][1] === i - 1) ferries[ferries.length - 1][1] = i; else ferries.push([i - 1, i]); }
+  const nearFerry = (i, back, fwd) => ferries.some(([a, b]) => cumD[a] < cumD[i] + fwd && cumD[b] > cumD[i] - back);
   // decision points: where the route could go more than one way
   const isDec = (i) => md.off[states[i] + 1] - md.off[states[i]] >= 2;
   const decs = []; for (let i = 1; i < n - 1; i++) if (isDec(i)) decs.push(i);
@@ -146,6 +154,7 @@ export function buildRoute(md, router, states, dest) {
   for (let i = 1; i < n - 1; i++) {
     const s = states[i];
     if (md.off[s + 1] - md.off[s] < 2) continue;
+    if (ferries.length && nearFerry(i, 75, 115)) continue;
     while (dq < decs.length && decs[dq] <= i) dq++;
     const gapN = dq < decs.length ? cumD[decs[dq]] - cumD[i] : Infinity, gapP = dq >= 2 ? cumD[i] - cumD[decs[dq - 2]] : Infinity;
     // how much the route turns here: from 70..5 m before to 45..110 m after. When the next (or last) junction is closer
@@ -286,14 +295,23 @@ export function buildRoute(md, router, states, dest) {
     for (let q = maneuvers.length - 1; q >= 0; q--) if (maneuvers[q].d >= cumD[i] - 30 && maneuvers[q].d <= cumD[i + 1] + 30) maneuvers.splice(q, 1);
     maneuvers.push({ i, d: cumD[i], type: 'roundabout', mod: Math.abs(delta) < 25 ? '' : delta > 0 ? 'right' : 'left', exitNo, len: Math.round(L), x: Math.round(xs[i]), y: Math.round(ys[i]), angle: Math.round(delta), rb: 1, arc: 1, cw: want > 0 });
   }
+  for (const [a, b] of ferries) {
+    for (let q = maneuvers.length - 1; q >= 0; q--) if (maneuvers[q].d >= cumD[a] - 30 && maneuvers[q].d <= cumD[b] + 30) maneuvers.splice(q, 1);
+    // where it goes: the town at the far port
+    let to = null, bd = 12000;
+    for (const c of (md.places && md.places.cities) || []) { const d = Math.hypot(c.x - xs[b], c.y - ys[b]); if (d < bd) { bd = d; to = c.n; } }
+    maneuvers.push({ i: a, d: cumD[a], type: 'ferry', mod: '', to, mins: Math.round((cumT[b] - cumT[a]) / 60), x: Math.round(xs[a]), y: Math.round(ys[a]), angle: 0, land: { i: b, x: Math.round(xs[b]), y: Math.round(ys[b]) } });
+  }
   maneuvers.sort((a, b) => a.d - b.d);
   // merge maneuvers that are too close together (inside one big intersection); a roundabout always stays
   const merged = [];
   for (const m of maneuvers) {
     const last = merged[merged.length - 1];
-    const opposite = last && !m.rb && !last.rb && Math.abs(m.angle) >= 30 && Math.abs(last.angle) >= 30 && Math.sign(m.angle) !== Math.sign(last.angle);
+    const fixed = (x) => x.rb || x.type === 'ferry';
+    const opposite = last && !fixed(m) && !fixed(last) && Math.abs(m.angle) >= 30 && Math.abs(last.angle) >= 30 && Math.sign(m.angle) !== Math.sign(last.angle);
     if (last && m.d - last.d < 40 && !opposite) {
-      if (m.rb || (!last.rb && Math.abs(m.angle) > Math.abs(last.angle))) merged[merged.length - 1] = m;
+      if (fixed(last) && !fixed(m)) continue;
+      if (fixed(m) || Math.abs(m.angle) > Math.abs(last.angle)) merged[merged.length - 1] = m;
       continue;
     }
     merged.push(m);
@@ -350,6 +368,7 @@ export function buildRoute(md, router, states, dest) {
   // Several junction pieces can be close together: pick the one whose lanes go the way this maneuver goes, nearest first,
   // and show none rather than another junction's arrows.
   if (md.lanes && md.lanes.size) for (const m of merged) {
+    if (m.type === 'ferry') continue;
     const right = (m.mod || '').includes('right'), sharpTurn = m.type === 'turn' && !(m.mod || '').startsWith('slight');
     let best = null, bestScore = -Infinity;
     for (const k of [m.i, m.i - 1, m.i + 1, m.i - 2, m.i + 2, m.i - 3]) {
@@ -372,7 +391,7 @@ export function buildRoute(md, router, states, dest) {
 
   const coords = [];
   for (let i = 0; i < n; i++) coords.push(Math.round(xs[i] * 2) / 2, Math.round(ys[i] * 2) / 2);
-  const draw = smoothLine(md, nodes, xs, ys, arcs);
+  const draw = smoothLine(md, nodes, xs, ys, arcs, new Set(ferries.flatMap(([a, b]) => Array.from({ length: b - a }, (_, k) => a + k))));
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     dest, nodes, xs, ys, cumD, cumT, speed, maneuvers: merged, coords, draw, road0,
@@ -475,7 +494,8 @@ export function trackProgress(route, x, y) {
   const bt = cumD[bi + 1] > cumD[bi] ? Math.max(0, Math.min(1, (along - cumD[bi]) / (cumD[bi + 1] - cumD[bi]))) : 0;
   const best0 = pick.d;
   const tAlong = cumT[bi] + bt * (cumT[bi + 1] - cumT[bi]);
-  const next = route.maneuvers.find((m) => m.d > along + 5) || route.maneuvers[route.maneuvers.length - 1];
+  // a ferry (2.13.9) stays the next thing to do until you're over the water: at the port you wait for the boat
+  const next = route.maneuvers.find((m) => m.d > along + 5 || (m.land && along < cumD[m.land.i] - 5)) || route.maneuvers[route.maneuvers.length - 1];
   const after = route.maneuvers.find((m) => m.d > next.d + 1) || null;
   // which way the route runs where you are (2.13.8), so turning down the wrong street counts even while still close to it
   const ddx = T.x[pick.j + 1] - T.x[pick.j], ddy = T.y[pick.j + 1] - T.y[pick.j], dl = Math.hypot(ddx, ddy);
@@ -548,13 +568,13 @@ export function fitArc(ax, ay, bx, by, L, dx, dy, want = 0) {
   }
   return best && (want || best.dot > 0.3) ? best : null;
 }
-export function smoothLine(md, nodes, xs, ys, arcs = null) {
+export function smoothLine(md, nodes, xs, ys, arcs = null, straight = null) {
   const n = xs.length, c = [], sg = [], tt = [];
   const push = (x, y, i, t) => { c.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10); sg.push(i); tt.push(Math.round(t * 1000) / 1000); };
   for (let i = 0; i < n - 1; i++) {
     const ax = xs[i], ay = ys[i], bx = xs[i + 1], by = ys[i + 1], L = Math.hypot(bx - ax, by - ay);
     if (i === 0) push(ax, ay, 0, 0);
-    if (L < 1) { push(bx, by, i, 1); continue; }
+    if (L < 1 || (straight && straight.has(i))) { push(bx, by, i, 1); continue; } // a ferry crossing: straight over the water
     const arc = arcs && arcs.get(i);
     if (arc) { // round the ring (2.13.6)
       const steps = Math.min(120, Math.max(4, Math.ceil(Math.abs(arc.sw) * arc.r / 3)));

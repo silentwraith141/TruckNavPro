@@ -93,6 +93,7 @@ function maneuverText(m, label, spoken = false) {
     case 'exit': if (m.exit && SET.exitNumbers !== false) return exitText(m, spoken); return `Take the exit on the ${side}` + (road ? ` to ${road}` : '');
     case 'ramp': return `Take the ramp on the ${side}` + (road ? ` onto ${road}` : '');
     case 'uturn': return 'Make a U-turn';
+    case 'ferry': return `Take the ferry${m.to ? ` to ${m.to}` : ''}`;
     case 'roundabout': return (ORD[m.exitNo] ? `At the roundabout, take the ${ORD[m.exitNo]} exit` : side === 'right' || side === 'left' ? `At the roundabout, turn ${side}` : 'Go through the roundabout') + onto;
     case 'straight': return 'Continue straight' + onto;
     case 'stop': return `Stop at ${m.label || 'waypoint'}`;
@@ -108,6 +109,7 @@ function dirSVG(m) {
     const h = (k) => [(ex - 13 * Math.sin(a + k)).toFixed(1), (ey + 13 * Math.cos(a + k)).toFixed(1)];
     return `<svg viewBox="0 0 100 100"><circle cx="${cx}" cy="${cy}" r="${r}" stroke="rgba(255,255,255,.45)" stroke-width="8" fill="none"/><path d="M50 94 V${cy + r} " ${W}/><path d="M${sx.toFixed(1)} ${sy.toFixed(1)} L${ex.toFixed(1)} ${ey.toFixed(1)}" ${W}/><path d="M${h(-0.6).join(' ')} L${ex.toFixed(1)} ${ey.toFixed(1)} L${h(0.6).join(' ')}" ${W}/></svg>`;
   }
+  if (m && m.type === 'ferry') return `<svg viewBox="0 0 100 100"><path d="M16 56 H84 L74 74 H26 Z" fill="#fff"/><path d="M32 56 V38 H60 L70 56" ${W}/><path d="M12 88 q9.5 -7 19 0 t19 0 t19 0 t19 0" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>`;
   if (!m || m.type === 'arrive' || m.type === 'stop') return `<svg viewBox="0 0 100 100"><path d="M50 90 C50 90 24 60 24 40 a26 26 0 0 1 52 0 C76 60 50 90 50 90z" fill="#fff"/><circle cx="50" cy="40" r="10" fill="var(--theme)"/></svg>`;
   if (m.type === 'uturn') { const f = m.mod.includes('right') ? 'transform="translate(100 0) scale(-1 1)"' : ''; return `<svg viewBox="0 0 100 100"><g ${f}><path d="M66 90 V44 a17 17 0 0 0 -34 0 V60" ${W}/><path d="M18 52 L32 72 L46 52" ${W}/></g></svg>`; }
   const sgn = (m.mod || '').includes('left') ? -1 : 1;
@@ -1941,7 +1943,7 @@ function laneCompute(r, idx) {
   const offAt = (a) => { let j = 0; while (j < m - 1 && A[i0 + j] < a) j++; return offK(j, 1); };
   const chains = [], dots = new Map();
   for (const mv of r.maneuvers || []) {
-    if (mv.type === 'arrive' || mv.type === 'stop') continue;
+    if (mv.type === 'arrive' || mv.type === 'stop' || mv.type === 'ferry') continue;
     const jm = at(mv); if (jm < 0) continue;
     if (mv.rb) { dots.set(mv.i, { j: jm - i0 }); continue; }
     const ch = laneChain(B, i0, i1, mv, jm, offAt);

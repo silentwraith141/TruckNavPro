@@ -844,5 +844,7 @@
  "Opens SimHub with the game and closes it after (if it opened it)": "Opent SimHub met het spel en sluit het daarna (als het SimHub heeft geopend)",
  "Run enable-simhub.bat on the PC once so TruckNav Pro can find SimHub.": "Voer enable-simhub.bat één keer uit op de pc zodat TruckNav Pro SimHub vindt.",
  "Next: in-game pin": "Volgende: speld in het spel",
- "Next stop": "Volgende stop"
+ "Next stop": "Volgende stop",
+ "Take the ferry": "Neem de veerboot",
+ "Take the ferry to {x}": "Neem de veerboot naar {x}"
 }

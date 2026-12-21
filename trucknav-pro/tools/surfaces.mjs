@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 3; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8)
+export const SURFACE_VERSION = 4; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10)
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
 const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.0, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
@@ -220,7 +220,7 @@ function smoothOutline(paths) {
 }
 
 // ---- the surface of one tile
-export function tileSurface(getTile, tx, ty, size, offs = null) {
+export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
   const ox = tx * size, oy = ty * size, box = [ox - MARGIN, oy - MARGIN, ox + size + MARGIN, oy + size + MARGIN];
   const pieces = gather(getTile, tx, ty, size, box, offs);
   if (!pieces.length) return null;
@@ -324,6 +324,36 @@ export function tileSurface(getTile, tx, ty, size, offs = null) {
     for (const M of near(N.x, N.y, 2.5)) { const w = sh.get(M.i); if (M.i === N.i || !w || !w[M.e] || (M.e ? w.g1 : w.g0) || M.ux * N.ux + M.uy * N.uy > -0.9) continue; const [lo, hi] = endSh(M); setEnd(N, -hi, -lo); if (N.e) v.g1 = false; else v.g0 = false; break; }
   }
   for (const [i, v] of sh) if (v[0] && v[1]) pieces[i].sh = v;
+  // rule 10 (2.13.9, map surfaces 4): a junction piece between two roads (a lane drop, a road changing width, a ramp
+  // leaving or joining) is filled in as one smooth stretch of road from the one road's edges to the other's, along the
+  // way its lanes go: the shape drawn by hand with the Road Editor's Blend tool, where the lanes alone left the road
+  // pinched or stepped in the middle of the junction
+  const lofts = [];
+  {
+    const laneIdx = [...sh.keys()], par = new Map(laneIdx.map((i) => [i, i])), root = (a) => { while (par.get(a) !== a) { par.set(a, par.get(par.get(a))); a = par.get(a); } return a; };
+    for (const E of ends) { if (!sh.has(E.i)) continue; for (const F of near(E.x, E.y, 2.5)) if (F.i !== E.i && sh.has(F.i)) par.set(root(E.i), root(F.i)); }
+    const groups = new Map(); for (const [W, N] of joins) { if (!pieces[W.i].road || pieces[W.i].jp || !sh.has(N.i)) continue; const g = root(N.i); if (!groups.has(g)) groups.set(g, new Set()); groups.get(g).add(W); }
+    const members = new Map(); for (const i of laneIdx) { const g = root(i); if (!members.has(g)) members.set(g, []); members.get(g).push(i); }
+    const nearLane = (x, y, list, r) => list.some((i) => { const p = pieces[i].pts; for (let k = 0; k + 3 < p.length; k += 2) { const dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[k]) * dx + (y - p[k + 1]) * dy) / L2)); if ((p[k] + t * dx - x) ** 2 + (p[k + 1] + t * dy - y) ** 2 < r * r) return true; } return false; });
+    for (const [g, Ws] of groups) {
+      const list = members.get(g), W = [...Ws]; if (W.length < 2 || W.length > 6 || list.length > 40) continue;
+      for (let u = 0; u < W.length; u++) for (let v = u + 1; v < W.length; v++) {
+        const A = W[u], B = W[v], dx = B.x - A.x, dy = B.y - A.y, D = Math.hypot(dx, dy);
+        if (D < 8 || D > 160 || A.ux * B.ux + A.uy * B.uy > -0.6) continue; // facing each other across the junction
+        if (pieces[A.i].off > MEDIAN_M || pieces[B.i].off > MEDIAN_M) continue; // a grass median stays grass
+        if (-(A.ux * dx + A.uy * dy) < 0.5 * D || B.ux * dx + B.uy * dy < 0.5 * D) continue; // each road's end looks at the other
+        // a: at A, heading out of A's road towards B; b: at B, heading on into B's road
+        const a = { x: A.x, y: A.y, ux: -A.ux, uy: -A.uy, lo: -A.b, hi: -A.a }, b = { x: B.x, y: B.y, ux: B.ux, uy: B.uy, lo: B.a, hi: B.b }, T = D;
+        const edge = (side) => { const out = [], m = Math.max(8, Math.ceil(D / 2)); for (let i = 0; i <= m; i++) { const t = i / m, h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2, w = side < 0 ? a.lo + (b.lo - a.lo) * (3 * t * t - 2 * t * t * t) : a.hi + (b.hi - a.hi) * (3 * t * t - 2 * t * t * t);
+          const cx = h00 * a.x + h10 * T * a.ux + h01 * b.x + h11 * T * b.ux, cy = h00 * a.y + h10 * T * a.uy + h01 * b.y + h11 * T * b.uy, dxt = 6 * t * t - 6 * t, tx = dxt * a.x + (3 * t * t - 4 * t + 1) * T * a.ux - dxt * b.x + (3 * t * t - 2 * t) * T * b.ux, ty = dxt * a.y + (3 * t * t - 4 * t + 1) * T * a.uy - dxt * b.y + (3 * t * t - 2 * t) * T * b.uy, tl = Math.hypot(tx, ty) || 1;
+          out.push([cx - (ty / tl) * w, cy + (tx / tl) * w, cx, cy]); } return out; };
+        const L = edge(-1), R = edge(1);
+        // only where the junction's own lanes run that way (its middle line never more than a lane and a half from one)
+        if (!L.every((q, i) => i % 3 || nearLane(q[2], q[3], list, 7))) continue;
+        lofts.push(L.map((q) => [q[0], q[1]]).concat(R.map((q) => [q[0], q[1]]).reverse()));
+      }
+    }
+  }
   // the pieces themselves (narrowed at their ends where rule 2 says)
   const crossIdx = new Set();
   for (const pc of pieces) {
@@ -343,6 +373,7 @@ export function tileSurface(getTile, tx, ty, size, offs = null) {
   }
   // the gaps between joined ends, filled
   for (const [W, N, ta, tb] of joins) { polys.push(hull([at(W, ta), at(W, tb), at(N, N.a), at(N, N.b)])); kinds.push('gap'); }
+  for (const q of lofts) { polys.push(q); kinds.push('loft'); }
   // rule 3: a dead end with asphalt just ahead: carry it on to meet it
   const segGrid = new Map(), SG = 16;
   pieces.forEach((pc, i) => { const p = pc.pts; for (let k = 0; k + 3 < p.length; k += 2) { const x0 = Math.floor(Math.min(p[k], p[k + 2]) / SG), x1 = Math.floor(Math.max(p[k], p[k + 2]) / SG), y0 = Math.floor(Math.min(p[k + 1], p[k + 3]) / SG), y1 = Math.floor(Math.max(p[k + 1], p[k + 3]) / SG); for (let a = x0; a <= x1; a++) for (let b = y0; b <= y1; b++) { const key = a * 1e6 + b; let arr = segGrid.get(key); if (!arr) segGrid.set(key, (arr = [])); arr.push(i, k); } } });
@@ -384,6 +415,13 @@ export function tileSurface(getTile, tx, ty, size, offs = null) {
   // smooth line. Long straight edges and gentle curves don't move.
   sol = smoothOutline(sol);
   sol = sol.filter((r) => { const a = ClipperLib.Clipper.Area(r) / A2; return a > 0 ? a >= CRUMB_M2 : -a >= HOLE_M2; });
+  // your own road edits (Road Editor, 2.13.9): road added, then road taken away, in the order you drew them
+  const mine = edits ? edits.filter((e) => e.bb[2] >= box[0] && e.bb[0] <= box[2] && e.bb[3] >= box[1] && e.bb[1] <= box[3]) : [];
+  for (const e of mine) {
+    if (e.kind !== 'asphalt' && e.kind !== 'grass') continue;
+    const c = new ClipperLib.Clipper(); c.AddPaths(sol, ClipperLib.PolyType.ptSubject, true); c.AddPaths([toPath(e.ring)], ClipperLib.PolyType.ptClip, true);
+    const o = new ClipperLib.Paths(); c.Execute(e.kind === 'asphalt' ? ClipperLib.ClipType.ctUnion : ClipperLib.ClipType.ctDifference, o, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero); sol = o;
+  }
   if (!sol.length) return null;
 
   // edge lines: the shape's outline, EDGE_IN inside; not along the median side of a divided road (its yellow line)
@@ -415,6 +453,22 @@ export function tileSurface(getTile, tx, ty, size, offs = null) {
   }
   // left-over bits of edge line shorter than STUB_M (where carriageways touch, or round a tiny island): not drawn
   for (let i = lines.length - 1; i >= 0; i--) { let L = 0; const l = lines[i]; for (let k = 1; k < l.length; k++) L += Math.hypot(l[k][0] - l[k - 1][0], l[k][1] - l[k - 1][1]); if (L < STUB_M) lines.splice(i, 1); }
+  // your own edits: the map's lines cleared where you said (hide areas, under and beside your road shapes), then the
+  // lines you painted (white; yellow and dashed ones aren't map lines yet)
+  if (mine.length) {
+    const clear = [];
+    for (const e of mine) {
+      if (e.kind === 'hide') clear.push(toPath(e.ring));
+      if (e.kind === 'asphalt' && e.clearLines) { const co = new ClipperLib.ClipperOffset(2, 0.05 * SC); co.AddPath(toPath(e.ring), ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon); const o = new ClipperLib.Paths(); co.Execute(o, -0.9 * SC); clear.push(...o); }
+      if (e.kind === 'asphalt' && e.side) clear.push(toPath(e.side));
+    }
+    if (clear.length) {
+      const c = new ClipperLib.Clipper(); c.AddPaths(lines.map(toPath), ClipperLib.PolyType.ptSubject, false); c.AddPaths(clear, ClipperLib.PolyType.ptClip, true);
+      const t = new ClipperLib.PolyTree(); c.Execute(ClipperLib.ClipType.ctDifference, t, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+      lines.length = 0; for (const q of ClipperLib.Clipper.OpenPathsFromPolyTree(t)) if (q.length >= 2) lines.push(q.map((v) => [v.X / SC, v.Y / SC]));
+    }
+    for (const e of mine) if (e.kind === 'line' && (e.line || 'white') === 'white' && e.ring.length >= 2) lines.push(e.ring);
+  }
   // join a line that ends where the ring started (the ring was cut open at an arbitrary point)
   // clip both to the tile
   const rect = [[{ X: ox * SC, Y: oy * SC }, { X: (ox + size) * SC, Y: oy * SC }, { X: (ox + size) * SC, Y: (oy + size) * SC }, { X: ox * SC, Y: (oy + size) * SC }]];
@@ -484,6 +538,27 @@ export function inferOffsets(getTile, keys, size, log = () => {}) {
   return offs;
 }
 
+
+// ---- your own road edits (Road Editor): <map folder>/road-edits.json, applied when the surfaces are drawn
+export function loadEdits(dir) {
+  let d = null; try { d = JSON.parse(fs.readFileSync(path.join(dir, 'road-edits.json'), 'utf8')); } catch { return null; }
+  if (!d || d.format !== 'trucknav-road-edits' || !Array.isArray(d.edits)) return null;
+  const out = [];
+  for (const e of d.edits) {
+    const pts = (Array.isArray(e.shape) && e.shape.length ? e.shape : e.pts) || []; if (pts.length < (e.kind === 'line' ? 2 : 3) || !['asphalt', 'grass', 'line', 'hide'].includes(e.kind)) continue;
+    const ring = pts.filter((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])).map((q) => [q[0], q[1]]);
+    let side = null;
+    if (e.kind === 'asphalt' && e.clearSide > 0 && e.blend && e.blend.a && e.blend.b) { // as the editor's blendSideZone
+      const a = e.blend.a, b = e.blend.b, X = +e.clearSide, T = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y) * (e.blend.tension || 1));
+      const edge = (sd) => { const o = []; const pa = sd < 0 ? a.lo - X : a.hi + X, pb = sd < 0 ? b.lo - X : b.hi + X, P0 = [a.x - a.uy * pa, a.y + a.ux * pa], P1 = [b.x - b.uy * pb, b.y + b.ux * pb]; for (let i = 0; i <= 40; i++) { const t = i / 40, h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2; o.push([h00 * P0[0] + h10 * T * a.ux + h01 * P1[0] + h11 * T * b.ux, h00 * P0[1] + h10 * T * a.uy + h01 * P1[1] + h11 * T * b.uy]); } return o; };
+      side = edge(-1).concat(edge(1).reverse());
+    }
+    const all = side ? ring.concat(side) : ring, xs = all.map((q) => q[0]), ys = all.map((q) => q[1]);
+    out.push({ kind: e.kind, line: e.line, clearLines: !!e.clearLines, ring, side, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+  }
+  return out.length ? out : null;
+}
+
 // ---- a whole map folder: adds the surface to every close-up tile (run by build-mapdata.mjs, or on its own:
 //      node tools/surfaces.mjs <map folder>   e.g. %LOCALAPPDATA%\TruckNavPro\data\ats)
 export function addSurfaces(dir, log = console.log, only = null) {
@@ -495,13 +570,14 @@ export function addSurfaces(dir, log = console.log, only = null) {
     return cache.get(k);
   };
   // in rows, so the neighbours a tile needs are still in the cache
-  const keys = (only || [...have]).slice().sort((a, b) => { const [ax, ay] = a.split('_').map(Number), [bx, by] = b.split('_').map(Number); return ay - by || ax - bx; });
+  const keys = (only ? only.filter((k) => have.has(k)) : [...have]).slice().sort((a, b) => { const [ax, ay] = a.split('_').map(Number), [bx, by] = b.split('_').map(Number); return ay - by || ax - bx; });
   log(`road surfaces: ${keys.length} tiles (about 10 minutes for a whole map, once)`);
-  const t0 = Date.now(), offs = inferOffsets(getTile, keys, size, log);
+  const t0 = Date.now(), offs = inferOffsets(getTile, keys, size, log), edits = loadEdits(dir);
+  if (edits) log(`road surfaces: with ${edits.length} of your own road edits`);
   const out = new Map(); let n = 0;
   for (const k of keys) {
     const [x, y] = k.split('_').map(Number);
-    let s = null; try { s = tileSurface(getTile, x, y, size, offs); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
+    let s = null; try { s = tileSurface(getTile, x, y, size, offs, edits); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
     out.set(k, s);
     if (++n % 200 === 0) log(`  road surfaces: ${n} / ${keys.length} tiles`);
   }
@@ -518,12 +594,13 @@ export function addSurfaces(dir, log = console.log, only = null) {
     }
     fs.writeFileSync(f, zlib.gzipSync(JSON.stringify(d), { level: 9 }));
   }
-  meta.version = Math.max(meta.version || 0, 14); meta.surfaces = SURFACE_VERSION;
+  meta.version = Math.max(meta.version || 0, 14); if (!only) meta.surfaces = SURFACE_VERSION; // only some tiles redrawn (your road edits): the rest are as they were
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
   log(`road surfaces: ${keys.length} tiles in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  const dir = process.argv[2]; if (!dir) { console.log('usage: node tools/surfaces.mjs <map folder>'); process.exit(1); }
-  addSurfaces(dir);
+  const dir = process.argv[2]; if (!dir) { console.log('usage: node tools/surfaces.mjs <map folder> [--tiles x_y,x_y,...]'); process.exit(1); }
+  const ti = process.argv.indexOf('--tiles'), only = ti > 0 && process.argv[ti + 1] ? process.argv[ti + 1].split(',').filter((k) => /^-?\d+_-?\d+$/.test(k)) : null;
+  addSurfaces(dir, console.log, only && only.length ? only : null);
 }

@@ -9,6 +9,6 @@ for (const lang of ['de', 'fr', 'nl']) {
   const tr = ctx.I18N && ctx.I18N.tr; if (!tr) { console.log('no I18N.tr'); continue; }
   console.log(`== ${lang}`);
   for (const s of ['At the roundabout, turn right onto I 70 East', 'In 5 miles, at the roundabout, turn left', 'Exit the roundabout onto Main St', 'Exit the roundabout',
-    'Your destination is on the right', 'In half a mile, your destination is on the left', 'At the roundabout, take the 2nd exit onto Main St', 'Turn right, then turn right'])
+    'Your destination is on the right', 'In half a mile, your destination is on the left', 'At the roundabout, take the 2nd exit onto Main St', 'Turn right, then turn right', 'In 500 meters, take the ferry to Heraklion', 'Take the ferry to Patras'])
     console.log(`  ${s}  →  ${tr(s)}`);
 }

@@ -48,6 +48,7 @@ export function buildGameRoute(md, router, items, labelFor, truck = null) {
 
   // 2. stitch consecutive nodes together with short local searches
   const states = [];
+  const onward = (s, node) => { if (node == null) return true; for (let e = md.off[s]; e < md.off[s + 1]; e++) if (md.to[e] >> 1 === node) return true; return false; };
   let starts = [[seq[0] * 2, 0], [seq[0] * 2 + 1, 0]].filter(([s]) => md.off[s] !== md.off[s + 1]);
   let fails = 0;
   if (truck && Math.hypot(md.x[seq[0]] - truck.x, md.y[seq[0]] - truck.y) > 25) {
@@ -57,9 +58,23 @@ export function buildGameRoute(md, router, items, labelFor, truck = null) {
   }
   for (let k = 1; k < seq.length; k++) {
     if (!starts.length) break;
+    // the next game point is one piece of road away (2.13.9): take it. A ferry crossing is one long piece, and a search
+    // would look through every road near the port first and give up before reaching the far side
+    let direct = null;
+    for (const [s] of starts) for (let e = md.off[s]; e < md.off[s + 1]; e++) {
+      const t = md.to[e]; if (t >> 1 !== seq[k]) continue;
+      if (!direct || (!onward(direct[1], seq[k + 1]) && onward(t, seq[k + 1]))) direct = [s, t];
+    }
+    if (direct) { if (!states.length) states.push(direct[0]); states.push(direct[1]); starts = [[direct[1], 0]]; continue; }
     const found = router.search(starts, new Set([seq[k]]), { maxPops: 3000, heapCap: 512 });
     if (!found) { fails++; continue; } // skip this node and try the next one from the same place
     const st = found.states;
+    // a road point can be reached going either way along it (both directions of a two-way piece lead there): arrive in the
+    // direction that carries on to the game's next point, or the route goes on past it and turns back (2.13.9)
+    if (st.length >= 2 && k + 1 < seq.length && !onward(st[st.length - 1], seq[k + 1])) {
+      const pv = st[st.length - 2];
+      for (let e = md.off[pv]; e < md.off[pv + 1]; e++) { const t = md.to[e]; if (t >> 1 === seq[k] && onward(t, seq[k + 1])) { st[st.length - 1] = t; break; } }
+    }
     if (!states.length) states.push(...st); else states.push(...st.slice(1));
     starts = [[st[st.length - 1], 0]];
   }
