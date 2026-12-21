@@ -8,6 +8,20 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.16.0
+Run Update. It rebuilds both maps once from the game files you already unpacked (about 10 minutes for ATS and 15 for
+ETS2, sometimes longer on a slow PC), so the new roads show everywhere.
+- **Roads have their real shape.** The close-up map now draws every road from the game's own road pieces, with the
+  right number of lanes, shoulders and centre gap, instead of one width for a whole highway. Lanes are added and dropped
+  where the game does it, and roads line up with their junctions (they could sit half a lane off before).
+- **Smooth merges and exits.** Ramps blend into the highway with no bumps, blocks or stubs (Jefferson City, US-54 / US-50).
+- **Clean overpasses.** A road under a bridge runs straight through, no longer rounded into it like a crossroads.
+- **Round roundabouts.** Each one is a single clean ring with its island, including small ones and the UK's.
+- **No made-up roads.** Straight slabs of road across interchanges that don't exist in the game are gone (London).
+- **Roads you can't drive on are hidden**, and so are the stubs that led to them. This includes the hidden highway pieces
+  that 2.15.0 started drawing.
+- The painted lines in **Detailed roads (beta)** are the next thing to be reworked; the road shape under them is the new one.
+
 ## New in 2.15.0
 Run Update. It redraws both maps once from the game files you already unpacked (about 10 minutes for ATS and 15 for
 ETS2, sometimes longer on a slow PC), so the road changes below show everywhere.

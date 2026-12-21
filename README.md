@@ -245,6 +245,11 @@ Bridges and overpasses are drawn on top of the roads and water they cross, with 
 you can see which road goes over which (Settings → Appearance → **Bridges and overpasses**; maps updated with 2.12 or
 newer). They're found from the heights of the roads and the ground in your game files.
 
+**Real road shapes** (maps updated with 2.16 or newer): up close, every road is drawn from the game's own road pieces, with
+the number of lanes, shoulders and centre gap each piece really has, so roads line up with their junctions, lanes are
+added and dropped where the game does it, and ramps blend smoothly into the highway. Overpasses cross the road below
+without joining it, and roundabouts are one clean ring. Roads the game hides because you can't drive on them aren't drawn.
+
 **Seamless road surfaces** (maps updated with 2.13 or newer): up close, all the asphalt around you is drawn as one
 shape, the way Apple Maps does it, and the white edge lines are traced around that shape, so they run on around every
 corner, junction, merge and split without a break. Where the game data leaves gaps, TruckNav Pro fills them in by rules

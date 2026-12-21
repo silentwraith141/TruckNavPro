@@ -20,6 +20,8 @@ const tests = [
   ['hairpintest.mjs', 'Roads that turn straight back on themselves are cut there'],
   ['scenerytest.mjs', 'Hidden roads drawn at highway junctions, hidden town streets left off'],
   ['lanetest.mjs', 'One-way roads line up with the junction lanes they run into'],
+  ['gameroadstest.mjs', 'Close-up roads from the game\'s own pieces: lanes, centre gaps, lanes added and dropped'],
+  ['surfacetest.mjs', 'Overpasses cross square, small roundabouts keep their island'],
   ['i18ntest.mjs', 'Every settings text can be translated, in every language'],
 ];
 for (const [f, what] of tests) {

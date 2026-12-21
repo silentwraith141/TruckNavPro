@@ -20,6 +20,7 @@ import { roundaboutWays } from './roundabout.mjs';
 import { addSurfaces } from './surfaces.mjs';
 import { cutHairpins } from './hairpins.mjs';
 import { pickScenery, lookKind } from './scenery.mjs';
+import { gameRoads, shiftRight, halfGap, laneShift } from './gameroads.mjs';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, v, i, a) => (v.startsWith('--') ? [...acc, [v.slice(2), a[i + 1]]] : acc), []),
@@ -128,7 +129,7 @@ function addFeature(kind, props, flat) {
   }
   LEVELS.forEach((lv, li) => {
     if (kind === 'r' && !lv.classes.has(props.cls)) return;
-    if (kind === 'r' && props.noL0 && li === 0) return;
+    if (kind === 'r' && ((props.noL0 && li === 0) || (props.onlyL0 && li > 0))) return;
     if ((kind === 'a' || kind === 'p') && !lv.areas) return;
     if ((kind === 'c' || kind === 'g') && li !== 0) return; // lane curves and bridges: close-up only
     if (lv.areas === 'big' && (kind === 'p' || Math.max(maxX - minX, maxY - minY) < 150)) return; // regional view: towns, parks, yards only
@@ -151,7 +152,7 @@ function addFeature(kind, props, flat) {
           enc[i] = x - px; enc[i + 1] = y - py; px = x; py = y;
         }
         const b = bucket(li, tx, ty);
-        if (kind === 'r') b.r.push(li === 0 ? (props.shL >= 0 && props.shR >= 0 ? [props.cls, props.lanes, enc, props.left, props.right, props.flags, props.shL, props.shR] : [props.cls, props.lanes, enc, props.left, props.right, props.flags]) : [props.cls, props.lanes, enc]);
+        if (kind === 'r') b.r.push(li === 0 ? (props.shL >= 0 && props.shR >= 0 ? [props.cls, props.lanes, enc, props.left, props.right, props.flags, props.shL, props.shR, ...(props.off ? [props.off] : [])] : props.off ? [props.cls, props.lanes, enc, props.left, props.right, props.flags, props.shL, props.shR, props.off] : [props.cls, props.lanes, enc, props.left, props.right, props.flags]) : [props.cls, props.lanes, enc]);
         else if (kind === 'a') b.a.push([props.color, props.z, enc]);
         else if (kind === 'p') b.p.push([props.color, props.z, enc]);
         else if (kind === 'c') (b.c ||= []).push([props.cls, props.marks ? 1 : 0, enc]);
@@ -207,7 +208,7 @@ function nearCurve(x, y, tol, ux = 0, uy = 0) {
 // road changes whose curves are only a few metres long, pieces whose curves are missing), the road itself stays, so
 // every ramp and every connection is drawn, even if that means assuming the straight-line shape.
 function keepOrHide() {
-  let hidden = 0, kept = 0;
+  let hidden = 0, kept = 0; const keep = [];
   for (const [props, flat] of PENDING) {
     let n = 0, hit = 0, run = 0, gap = 0; const tol = 4 + 2.5 * Math.max(1, props.lanes || 1);
     for (let i = 0; i + 3 < flat.length; i += 2) {
@@ -218,9 +219,15 @@ function keepOrHide() {
       }
     }
     const covered = n > 0 && hit / n >= 0.9 && gap < 6; // a hole of 6 m or more in the curves keeps the road
-    addFeature('r', { ...props, noL0: covered }, flat);
-    covered ? hidden++ : kept++;
+    const real = !covered && GAME_ROADS && (onGameRoad(flat) || lanesLink(flat, props)); // the generator's rough line where the game has a real road
+    if (GAME_ROADS && !covered && !real) keep.push([props, flat]); else { addFeature('r', { ...props, noL0: covered || real }, flat); covered || real ? hidden++ : kept++; }
   }
+  // what's left: a short straight stub with a loose end (no lane, road or other line there) leads nowhere (into the middle of a roundabout)
+  for (let again = true; again;) { again = false;
+    for (let i = keep.length - 1; i >= 0; i--) { const [props, f] = keep[i], n = f.length, chord = Math.hypot(f[n - 2] - f[0], f[n - 1] - f[1]); if (chord > 60) continue;
+      const met = (x, y) => nearCurve(x, y, 4) || onGameRoad([x, y, x + 0.1, y]) || keep.some(([, g], j) => j !== i && (Math.hypot(g[0] - x, g[1] - y) < 3 || Math.hypot(g[g.length - 2] - x, g[g.length - 1] - y) < 3));
+      if (met(f[0], f[1]) && met(f[n - 2], f[n - 1])) continue; addFeature('r', { ...props, noL0: true }, f); hidden++; keep.splice(i, 1); again = true; } }
+  for (const [props, f] of keep) { addFeature('r', props, f); kept++; }
   PENDING.length = 0;
   log(`junction pieces: ${hidden} drawn by their lane curves, ${kept} kept as roads (curves didn't cover them)`);
 }
@@ -233,10 +240,45 @@ function initBridges() {
   try {
     const nodes = new Map(); for (const nd of readJson(nf)) nodes.set(String(nd.uid), { x: nd.x, y: nd.y, z: nd.z, rotation: nd.rotation || 0 });
     const roads = readJson(rf).map((r) => ({ startNodeUid: r.startNodeUid, endNodeUid: r.endNodeUid, hidden: r.hidden, look: r.roadLookToken, ...(r.hidden ? { length: r.length } : {}) }));
-    sceneryRoads(nodes, roads);
+    if (SHOW_HIDDEN) sceneryRoads(nodes, roads); else hiddenEnds(nodes, roads);
+    const lanes = junctionLanes(nodes); closeRoads(nodes, roads, lanes);
     const elevation = fs.existsSync(ef) ? readJson(ef) : [];
-    BRIDGES = makeBridgeFinder({ roads, nodes, elevation, lanes: junctionLanes(nodes), log });
+    BRIDGES = makeBridgeFinder({ roads, nodes, elevation, lanes, log });
   } catch (e) { log('bridges: skipped (' + e.message + ')'); BRIDGES = null; }
+}
+// Close-up roads from the game's own pieces (2.16.0, see gameroads.mjs). null: no files, the generator's roads stay.
+let GAME_ROADS = null;
+let ROADGRID = null;
+// The junction's own lanes reach both ends of a rough line: they are the road there, and the rough line is only a
+// shortcut between its ends (straight through the middle of a roundabout).
+let LINKS = null;
+function buildLinks(lanes) {
+  const par = [], find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }, ids = new Map(), ends = new Map(), G = 16;
+  const id = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const v = ids.get(`${Math.round(x) + i}_${Math.round(y) + j}`); if (v !== undefined) return v; } const n = par.length; par.push(n); ids.set(`${Math.round(x)}_${Math.round(y)}`, n); const k = Math.floor(x / G) * 1e6 + Math.floor(y / G); let a = ends.get(k); if (!a) ends.set(k, (a = [])); a.push([x, y, n]); return n; };
+  for (const { pts: q } of lanes) { const a = find(id(q[0], q[1])), b = find(id(q[q.length - 2], q[q.length - 1])); if (a !== b) par[a] = b; }
+  LINKS = (x, y, tol) => { const o = new Set(), cx = Math.floor(x / G), cy = Math.floor(y / G); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const e of ends.get((cx + i) * 1e6 + cy + j) || []) if ((e[0] - x) ** 2 + (e[1] - y) ** 2 < tol * tol) o.add(find(e[2])); return o; };
+}
+function lanesLink(flat, props) {
+  if (!LINKS) return false; let len = 0; for (let i = 2; i < flat.length; i += 2) len += Math.hypot(flat[i] - flat[i - 2], flat[i + 1] - flat[i - 1]);
+  if (len > 60 && len > 1.02 * Math.hypot(flat[flat.length - 2] - flat[0], flat[flat.length - 1] - flat[1])) return false; // a line with a shape of its own is a real road (a rest area's lanes), a shortcut is straight
+  const tol = 16, a = LINKS(flat[0], flat[1], tol), b = LINKS(flat[flat.length - 2], flat[flat.length - 1], tol);
+  if (a.size && b.size) return true; // the game's lanes give every way through a junction: with lanes at both its ends, the line is only the generator's shortcut (London: 230 m slabs between two ramps that don't meet)
+  return nearCurve(flat[0], flat[1], 8) && nearCurve(flat[flat.length - 2], flat[flat.length - 1], 8);
+}
+function onGameRoad(flat) { // most of the line runs within 6 m of the game's own roads or a junction's lanes
+  const G = 8, key = (x, y) => Math.floor(x / G) * 1e6 + Math.floor(y / G);
+  if (!ROADGRID) { ROADGRID = new Map(); for (const { pts, shift } of GAME_ROADS) { const p = shiftRight(pts, shift); for (let i = 0; i < p.length; i += 2) { const k = key(p[i], p[i + 1]); let a = ROADGRID.get(k); if (!a) ROADGRID.set(k, (a = [])); a.push(p[i], p[i + 1]); } } }
+  const near = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = ROADGRID.get(key(x + i * G, y + j * G)); if (a) for (let k = 0; k < a.length; k += 2) if ((a[k] - x) ** 2 + (a[k + 1] - y) ** 2 < 36) return true; } return nearCurve(x, y, 5); };
+  let n = 0, hit = 0;
+  for (let i = 0; i + 3 < flat.length; i += 2) { const L = Math.hypot(flat[i + 2] - flat[i], flat[i + 3] - flat[i + 1]), m = Math.max(1, Math.ceil(L / 4)); for (let q = 0; q < m; q++) { const t = q / m; n++; if (near(flat[i] + (flat[i + 2] - flat[i]) * t, flat[i + 1] + (flat[i + 3] - flat[i + 1]) * t)) hit++; } }
+  return n > 0 && hit / n >= 0.85;
+}
+function closeRoads(nodes, roads, lanes) {
+  const lf = path.join(args.parsed, `${MAP}-roadLooks.json`); if (!fs.existsSync(lf)) return;
+  const looks = new Map(); for (const l of readJson(lf)) looks.set(l.token, l);
+  const laneEnds = []; for (const { pts: q } of lanes) laneEnds.push(q[0], q[1], q[q.length - 2], q[q.length - 1]);
+  const list = gameRoads({ roads, nodes, looks, laneEnds, log }); if (!list.length) return;
+  GAME_ROADS = list; buildLinks(lanes); log(`close-up roads: ${list.length} runs of the game's own road pieces, each with its real lanes, shoulders and centre gap`);
 }
 // Scenery roads that join a junction (2.15.0). The game hides some roads from its own map: ones you can't drive (behind
 // barriers, at the map's edge) that are still there to look at. The map generator leaves them out, so a junction's
@@ -245,6 +287,13 @@ function initBridges() {
 // highway carries on past the junction as it does in the game. Drawn only: never on a route (they aren't in the graph).
 // Shape: the game's own curve between the two road nodes (a Hermite curve along each node's heading, as the lane curves).
 const SCENERY_MAX = 600, SCENERY = [];
+const SHOW_HIDDEN = false; // 2.16.0: roads you can't drive on stay off the map; junction lanes that only lead to one go too (deadLanes)
+// Where the game's hidden roads meet a junction that no road you can drive leaves by: a lane that ends there leads nowhere.
+const DEAD = new Set();
+function hiddenEnds(nodes, roads) {
+  const live = new Set(), dead = new Set(); for (const r of roads) for (const u of [r.startNodeUid, r.endNodeUid]) (r.hidden ? dead : live).add(String(u));
+  for (const u of dead) if (!live.has(u) && nodes.has(u)) DEAD.add(u);
+}
 function sceneryRoads(nodes, roads) {
   const lf = path.join(args.parsed, `${MAP}-roadLooks.json`), pf = path.join(args.parsed, `${MAP}-prefabs.json`);
   if (!fs.existsSync(lf) || !fs.existsSync(pf)) return;
@@ -258,7 +307,7 @@ function sceneryRoads(nodes, roads) {
     const L = r.length || Math.hypot(b.x - a.x, b.y - a.y);
     const pts = hermite([a.x, a.y], [Math.cos(a.rotation) * L, Math.sin(a.rotation) * L], [b.x, b.y], [Math.cos(b.rotation) * L, Math.sin(b.rotation) * L], Math.max(2, Math.ceil(L / 5)));
     const left = (l.lanesLeft || []).length, right = (l.lanesRight || []).length, sh = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v * 10) / 10 : -1);
-    SCENERY.push([{ cls: kind(l), lanes: left + right, left, right, flags: 0, shL: sh(l.shoulderSpaceLeft), shR: sh(l.shoulderSpaceRight) }, simplify(pts, 0.05)]);
+    SCENERY.push([{ cls: kind(l), lanes: left + right, left, right, flags: 0, shL: sh(l.shoulderSpaceLeft), shR: sh(l.shoulderSpaceRight), off: halfGap(l) * 2 }, simplify(shiftRight(pts, laneShift(left, right)), 0.05)]);
   }
   log(`scenery roads: ${SCENERY.length} hidden roads joined onto junctions drawn (up to ${SCENERY_MAX} m out)`);
 }
@@ -327,8 +376,8 @@ async function readGeojson() {
       if (p.prefab && HAS_PREFAB_LANES) PENDING.push([props, flatten(g.coordinates)]); // decided once the lane curves are known (keepOrHide)
       else {
         for (const flat of cutHairpins(flatten(g.coordinates))) {
-          addFeature('r', props, flat);
-          if (BRIDGES) for (const b of BRIDGES.runs(flat)) { addFeature('g', { ...props, h: b.h }, b.pts); BRIDGE_PIECES++; }
+          addFeature('r', GAME_ROADS ? { ...props, noL0: true } : props, flat); // up close: the game's own pieces instead
+          if (BRIDGES && !GAME_ROADS) for (const b of BRIDGES.runs(flat)) { addFeature('g', { ...props, h: b.h }, b.pts); BRIDGE_PIECES++; }
         }
       }
       used++;
@@ -589,6 +638,20 @@ function hermite(p0, m0, p1, m1, steps) {
   }
   return out;
 }
+// the lanes of one junction that only lead to (or come from) a road you can't drive on: those that end at such a road,
+// then those that only led to them. ends: [[start, end] or null, ...]
+function deadLanes(ends, uids, nodes) {
+  const out = new Set(), dead = uids.filter((u) => DEAD.has(u)); if (!dead.length) return out;
+  const near = (list, [x, y]) => list.some((u) => { const n = nodes.get(u); if (!n) return false; const c = Math.cos(n.rotation || 0), s = Math.sin(n.rotation || 0), dx = x - n.x, dy = y - n.y; return Math.abs(dx * c + dy * s) < 1 && Math.abs(-dx * s + dy * c) < 16; }); // across the road's end
+  const other = uids.filter((u) => !DEAD.has(u)), same = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 < 0.25;
+  ends.forEach((e, i) => { if (e && ((near(dead, e[0]) && !near(other, e[0])) || (near(dead, e[1]) && !near(other, e[1])))) out.add(i); });
+  for (let again = out.size > 0; again;) { again = false;
+    ends.forEach((e, i) => { if (!e || out.has(i)) return;
+      const on = ends.some((q, j) => q && !out.has(j) && j !== i && same(q[0], e[1])) || near(other, e[1]), from = ends.some((q, j) => q && !out.has(j) && j !== i && same(q[1], e[0])) || near(other, e[0]);
+      const lostOn = ends.some((q, j) => q && out.has(j) && same(q[0], e[1])), lostFrom = ends.some((q, j) => q && out.has(j) && same(q[1], e[0]));
+      if ((!on && lostOn) || (!from && lostFrom)) { out.add(i); again = true; } }); }
+  return out;
+}
 function buildPrefabLanes(prefabs, descs, nodes, routing) {
   if (!HAS_PREFAB_LANES) return;
   const conv = PREFAB_CONV;
@@ -612,7 +675,9 @@ function buildPrefabLanes(prefabs, descs, nodes, routing) {
     if (off > 3) { skewed++; continue; } // its road pieces stay drawn instead (keepOrHide)
     // a lane through a crossroads gets no lane lines (they'd criss-cross); ramps and merges do
     const crossing = d.navCurves.length > 2 && (d.semaphores || []).length + (d.signs || []).length > 0 && d.nodes.length >= 3;
-    for (const cv of d.navCurves) {
+    const dropped = deadLanes(d.navCurves.map((cv) => (cv.start && cv.end ? [tp(cv.start.x, cv.start.y), tp(cv.end.x, cv.end.y)] : null)), (p.nodeUids || []).map(String), nodes);
+    for (let ci = 0; ci < d.navCurves.length; ci++) {
+      const cv = d.navCurves[ci]; if (dropped.has(ci)) continue;
       if (!cv.start || !cv.end) continue;
       const p0 = tp(cv.start.x, cv.start.y), p1 = tp(cv.end.x, cv.end.y), L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
       if (L < 0.5) continue;
@@ -746,6 +811,10 @@ buildPlaces(routing);
 initBridges();
 await readGeojson();
 for (const [props, flat] of SCENERY) addFeature('r', props, flat); // scenery roads joined onto junctions (2.15.0)
+for (const { props, pts, shift } of GAME_ROADS || []) {
+  addFeature('r', { ...props, onlyL0: true }, simplify(shiftRight(pts, shift), 0.05));
+  if (BRIDGES) for (const b of BRIDGES.runs(simplify(pts, 0.05))) { addFeature('g', { ...props, h: b.h }, shiftRight(b.pts, shift)); BRIDGE_PIECES++; }
+}
 BRIDGES = null;
 { // buildings (when the unpacker's footprints step has run)
   const fp = path.join(args.gen, `${GAME}-footprints.geojson`);
@@ -766,9 +835,9 @@ log(`${PLACES.shields.length} road signs` + (PLACES.shields.length ? ` (e.g. ${[
 fs.writeFileSync(path.join(OUT, 'places.json'), JSON.stringify(PLACES));
 const tileIndex = writeTiles();
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify({
-  game: GAME, version: 15, appVersion: (() => { try { return JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).version; } catch { return ''; } })(), builtAt: new Date().toISOString(),
+  game: GAME, version: 16, appVersion: (() => { try { return JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).version; } catch { return ''; } })(), builtAt: new Date().toISOString(),
   bounds: Object.fromEntries(Object.entries(bounds).map(([k, v]) => [k, Math.round(v)])),
-  levels: tileIndex,
+  levels: tileIndex, ...(GAME_ROADS ? { exactRoads: 1 } : {}), // exactRoads: lanes sit where the game has them, centre gaps are the game's own
 }));
 // road surfaces (map format 14, 2.13.0): all the asphalt round each tile as one shape with its edge lines, plus each
 // two-way road's centre gap (turn lane / median), worked out from the finished tiles (see surfaces.mjs)

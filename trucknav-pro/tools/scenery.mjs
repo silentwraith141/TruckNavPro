@@ -6,7 +6,7 @@
 //  - belongs to a highway junction (it is a highway itself, or touches a junction that a highway runs into), and
 //  - doesn't just stop somewhere: every loose end is at a junction, or carries on (cut off by the distance limit)
 // is kept (Mannheim: the southbound highway above the cloverleaf, and the ramp on the right).
-const CLASS = { motorway: 0, expressway: 1, local: 2 };
+const CLASS = { motorway: 0, expressway: 1, freeway: 0, divided: 1, local: 2 }; // ETS2's names, and ATS's (2.16.0: they were missing, so no ATS highway had its hidden ramps)
 // road class from a road look's lanes (null: rail, tram or anything else that isn't a road)
 export function lookKind(l) {
   const all = [...(l.lanesLeft || []), ...(l.lanesRight || [])]; if (!all.length) return null;

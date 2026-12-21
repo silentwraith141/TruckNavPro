@@ -356,7 +356,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.15.0';
+const PAGE_VER = '2.16.0';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -1574,7 +1574,7 @@ function decodeTile(level, key, data) {
     let pts = level === 0 && SET.smoothRoads !== false ? smoothLine(dec(enc)) : dec(enc);
     if (level === 0 && (s0 || s1)) pts = shiftLine(pts, s0 || 0, s1 || 0); // lined up with the junction lanes (map surfaces 8, tools/surfaces.mjs rule 15) line(pts, roads[cls]); lanes[cls] += Math.max(1, ln); counts[cls]++;
     if (left === undefined) continue;
-    raw.push({ pts, cls, left, right, flags, off: off > 0 ? off : 0, unknown: left < 0 || right < 0, sl: shL != null && shL >= 0 ? shL : (cls === 0 ? 1.5 : 0.6), sr: shR != null && shR >= 0 ? shR : (cls === 0 ? 1.5 : 0.6) });
+    raw.push({ pts, cls, left, right, flags, off: off > 0 || (off < 0 && left > 0 && right > 0) ? off : 0, unknown: left < 0 || right < 0, sl: shL != null && shL >= 0 ? shL : (cls === 0 ? 1.5 : 0.6), sr: shR != null && shR >= 0 ? shR : (cls === 0 ? 1.5 : 0.6) });
   }
   // junction pieces whose lanes the map doesn't know (2.12.15): take them from the road they carry on from, else no lines
   for (const d of raw) {
@@ -2060,7 +2060,7 @@ function drawTiles(C) {
     const minPx = [4, 3.2, 2.6, 1.8];
     const lanesOn = L === 0 && detailedRoads() && shown('zLanes'), simpleNear = L === 0 && !detailedRoads() && shown('zLanes'); // simple roads (2.13.9): asphalt grey up close, no lanes
     const k = lanesOn ? Math.max(1, Math.min(4, Math.round((5 * mpp / LANE_W) * 4) / 4)) : 1; // keep lanes at least ~5 px wide
-    const surfOn = lanesOn && k === 1, sf = (t) => surfOn && t.surf; // road surfaces (2.13.0): only at real lane size
+    const surfOn = (lanesOn && k === 1) || (simpleNear && S.meta.exactRoads), sf = (t) => surfOn && t.surf; // simple roads too (2.16.0): the same asphalt without lines, where the map has the game's own road pieces // road surfaces (2.13.0): only at real lane size
     for (const casing of [true, false]) for (let cls = 3; cls >= 0; cls--) for (const t of tiles) {
       if (casing && mpp > 8) continue;
       ctx.setTransform(...viewMatrix(t.ox, t.oy));
@@ -2134,6 +2134,7 @@ function drawBridges(C, tiles, lanesOn, k, minPx) {
   list.sort((p, q) => p[0] - q[0]);
   const mpp = S.view.mpp, a = lanesOn ? Math.min(1, (zoomPct(mpp) - SET.zLanes) / 3 + 0.35) : 1;
   const simpleNear = !lanesOn && mpp < 5 && !detailedRoads() && shown('zLanes'); // simple roads up close: the deck in asphalt grey too
+  const paveNear = simpleNear && S.meta.exactRoads && SET.roadSurfaces !== false; // simple roads on real pavement (2.16.0): real deck widths, a soft edge along each side
   ctx.lineCap = 'butt';
   // bridges at the same height go together (2.15.0): borders of all, then their decks, then their lines. The two halves
   // of a divided highway's bridge overlap at the median, and drawn one after the other the second covered the first's
@@ -2141,11 +2142,11 @@ function drawBridges(C, tiles, lanesOn, k, minPx) {
   const groups = []; for (const e of list) { const g = groups[groups.length - 1]; if (g && Math.abs(e[0] - g[0][0]) < 1.5) g.push(e); else groups.push([e]); }
   for (const grp of groups) {
     const items = grp.map(([, t, b]) => { const real = SET.trueWidths !== false, sh = real ? b.sl + b.sr : (b.cls === 0 ? 3 : 1.2);
-      return { t, b, fills: lanesOn ? laneMarks(b.lt, k).fill : [{ path: b.path, w: Math.max(minPx[b.cls] * mpp, b.w + (simpleNear ? Math.min(1, sh) : sh)) }] }; });
-    ctx.lineCap = simpleNear ? 'round' : 'butt'; // simple roads: a bridge is just more road, joined smoothly to the rest
+      return { t, b, fills: lanesOn || paveNear ? laneMarks(b.lt, k).fill : [{ path: b.path, w: Math.max(minPx[b.cls] * mpp, b.w + (simpleNear ? Math.min(1, sh) : sh)) }] }; });
+    ctx.lineCap = simpleNear && !paveNear ? 'round' : 'butt'; // simple roads: a bridge is just more road, joined smoothly to the rest
     // a thin black border just outside the deck (2.15.0): it used to be a wide grey edge that made the bridge wider than
     // its road, so the road's edge lines stepped in and out at each end. The deck is now exactly the road's width.
-    if (!simpleNear) for (const { t, fills } of items) { ctx.setTransform(...viewMatrix(t.ox, t.oy)); ctx.strokeStyle = 'rgba(0,0,0,.85)'; for (const g of fills) { ctx.lineWidth = g.w + 2 * Math.max(1.5 * mpp, 0.25); ctx.stroke(g.path); } } // simple roads: no deck edge, the bridge blends into the road
+    if (!simpleNear || paveNear) for (const { t, fills } of items) { ctx.setTransform(...viewMatrix(t.ox, t.oy)); ctx.strokeStyle = paveNear ? 'rgba(45,50,60,.6)' : 'rgba(0,0,0,.85)'; for (const g of fills) { ctx.lineWidth = g.w + 2 * Math.max(1.5 * mpp, 0.25); ctx.stroke(g.path); } } // simple roads: no deck edge, the bridge blends into the road
     for (const { t, b, fills } of items) { ctx.setTransform(...viewMatrix(t.ox, t.oy)); ctx.strokeStyle = lanesOn || simpleNear ? C.asphalt[0] : C.road[b.cls]; for (const g of fills) { ctx.lineWidth = g.w; ctx.stroke(g.path); } }
     if (!lanesOn) continue;
     for (const { t, b } of items) {
