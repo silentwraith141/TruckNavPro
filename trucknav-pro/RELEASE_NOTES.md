@@ -8,6 +8,17 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.14.4
+Run Update so the background helper gets the changes.
+- **The start screen closes when you drive off.** Once your truck moves in the game, the "Start Navigation" screen goes
+  away by itself. If your browser only lets the page talk after a tap, the first tap or key anywhere turns the voice on.
+- **The TruckNav Pro window opens with the game.** When the game starts and TruckNav Pro is already running (or its
+  window didn't open), the background helper now opens the window on your PC. A note an Update left behind could also
+  keep the window from opening; that note now only counts for two minutes.
+- **MOZA Pit House and SimHub left running in the background.** If one is still running in the system tray from an
+  earlier game, the helper now brings it up on screen when the game starts (before, it thought you had it open and did
+  nothing), and closes it again after the game.
+
 ## New in 2.14.3
 Run Update so the background helper gets the change.
 - **Everything closes after the game.** About a minute after ATS or ETS2 closes, the background helper now also closes

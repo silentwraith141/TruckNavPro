@@ -1159,7 +1159,10 @@ function openWindowOnPC() {
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(path.join(STORE_HOME, 'settings.json'), 'utf8').replace(/^\uFEFF/, '')); } catch {}
   const skip = path.join(STORE_HOME, 'skip-browser-once');
-  if (fs.existsSync(skip)) { try { fs.unlinkSync(skip); } catch {} return; } // restarted by an update: the window is already open
+  if (fs.existsSync(skip)) { // restarted by an update: the window is already open. Only a fresh note counts (2.14.4): an old one
+    let fresh = false; try { fresh = Date.now() - fs.statSync(skip).mtimeMs < 120000; fs.unlinkSync(skip); } catch {} // left behind kept the window shut
+    if (fresh) return;
+  }
   if (!cfg.openBrowser) return;
   const lnk = path.join(STORE_HOME, 'TruckNav Pro window.lnk');
   // explorer.exe opens it as you (not as administrator), even when the helper started TruckNav Pro

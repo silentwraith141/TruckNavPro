@@ -356,11 +356,13 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.14.3';
+const PAGE_VER = '2.14.4';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
-  S.t = m.t; S.nav = m.nav; S.gps = m.gps; if (S.nav && S.nav.next) S.nav.along = S.nav.next.d - S.nav.next.dist; holdTurn();
+  S.t = m.t; S.nav = m.nav; S.gps = m.gps;
+  if (S.nav && S.nav.next) S.nav.along = S.nav.next.d - S.nav.next.dist; holdTurn();
+  if (!S.started && S.t && Math.abs(S.t.speed || 0) > 1.5 && !S.t.paused) startNav(true); // you drove off in the game (2.14.4): the start screen goes away by itself
   if (!!m.yard !== !!S.yard) S.dirty = true; S.yard = m.yard || null; S.voiceCid = m.voice || null;
   S.learned = m.learned || null;
   // learned arrival times: scale the remaining times by what was learned about your driving (Settings → Navigation)
@@ -2482,12 +2484,18 @@ $('zoom-auto').onclick = () => { S.zoomHold = null; S.userZoom = 0; updateDrive(
 $('recenter').onclick = () => { S.follow = true; S.overview = false; S.userZoom = 0; updateDrive(); S.dirty = true; };
 
 $('splash-logo').innerHTML = icon('navigation', 48);
-$('btn-start').onclick = async () => {
+const unlockVoice = () => { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceReady = true; speechSynthesis.getVoices(); } };
+async function startNav(auto = false) {
+  if (S.started) return;
   $('splash').classList.add('hidden'); S.started = true;
-  if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceReady = true; speechSynthesis.getVoices(); }
+  unlockVoice();
+  // closed by itself (you drove off): some browsers only let a page talk after a tap, so the first tap or key anywhere
+  // also wakes the voice up
+  if (auto) { const wake = () => { unlockVoice(); window.removeEventListener('pointerdown', wake, true); window.removeEventListener('keydown', wake, true); }; window.addEventListener('pointerdown', wake, true); window.addEventListener('keydown', wake, true); }
   try { if ('wakeLock' in navigator) { const lock = async () => { try { await navigator.wakeLock.request('screen'); } catch {} }; await lock(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && lock()); } } catch {}
   if (S.route && S.nav) say(`Route to ${S.nav.label}`, true);
-};
+}
+$('btn-start').onclick = () => startNav(false);
 
 // ============================================================ go
 applySettings(); resize(); updateDrive(); connect(); requestAnimationFrame(frame);
