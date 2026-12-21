@@ -16,6 +16,10 @@ const tests = [
   ['starttest.mjs', 'Where a route starts (long road pieces, the game route after a U-turn)'],
   ['voicesim.mjs', 'What the voice says on simulated drives (read the output)'],
   ['trtest.mjs', 'New spoken sentences translate'],
+  ['bridgetest.mjs', 'Bridges and overpasses, including roads over the middle of a junction'],
+  ['hairpintest.mjs', 'Roads that turn straight back on themselves are cut there'],
+  ['scenerytest.mjs', 'Hidden roads drawn at highway junctions, hidden town streets left off'],
+  ['lanetest.mjs', 'One-way roads line up with the junction lanes they run into'],
   ['i18ntest.mjs', 'Every settings text can be translated, in every language'],
 ];
 for (const [f, what] of tests) {

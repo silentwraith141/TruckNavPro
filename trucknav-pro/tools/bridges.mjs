@@ -2,7 +2,7 @@
 //  - every road point's height (the parser's nodes: x, y = map position, z = height in metres)
 //  - ground heights (the parser's "elevation" points: terrain, buildings, fences and trees; road points removed)
 // A stretch of road counts as a bridge when
-//  - it passes over another road that is clearly lower (an overpass), or
+//  - it passes over another road, or over the lanes inside a junction piece, that is clearly lower (an overpass), or
 //  - the ground all around it is clearly lower and nothing nearby is at road height (a bridge over water or a valley).
 // Used by build-mapdata.mjs; tested by tests/bridges.test.mjs.
 
@@ -42,7 +42,10 @@ function makeGrid(xs, ys, n) {
 }
 
 // roads: [{ startNodeUid, endNodeUid, hidden }], nodes: Map(uid string -> { x, y, z, rotation }), elevation: [[x, y, z]]
-export function makeBridgeFinder({ roads, nodes, elevation, log = () => {} }) {
+// lanes (2.15): lane curves inside junction pieces, [{ pts: [x, y, x, y, ...], z: [height per point] }]. A road passing
+// over the middle of a junction (no road ends there) is only found with these: the old check only saw roads.
+// They are only ever the thing underneath; they are never drawn as bridges themselves.
+export function makeBridgeFinder({ roads, nodes, elevation, lanes = [], log = () => {} }) {
   // ---- road samples along each road piece (same curve shape as the unpacker draws)
   const X = [], Y = [], H = [], DX = [], DY = [], ITEM = [];
   let item = 0;
@@ -65,6 +68,17 @@ export function makeBridgeFinder({ roads, nodes, elevation, log = () => {} }) {
       X.push(x); Y.push(y); H.push(a.z + (b.z - a.z) * t); DX.push(dx); DY.push(dy); ITEM.push(item);
     }
   }
+  const nRoad = X.length; // samples from here on are junction lanes
+  for (const ln of lanes) {
+    const p = ln.pts, z = ln.z; if (!p || p.length < 4) continue;
+    item++;
+    for (let i = 0; i + 1 < p.length; i += 2) {
+      const k = i / 2, j = i + 2 < p.length ? i : i - 2; // direction from this segment (last point: the one before)
+      let dx = p[j + 2] - p[j], dy = p[j + 3] - p[j + 1]; const L = Math.hypot(dx, dy); if (!L || !Number.isFinite(z[k])) continue;
+      dx /= L; dy /= L;
+      X.push(p[i]); Y.push(p[i + 1]); H.push(z[k]); DX.push(dx); DY.push(dy); ITEM.push(item);
+    }
+  }
   const n = X.length;
   const xs = Float64Array.from(X), ys = Float64Array.from(Y), hs = Float32Array.from(H), dxs = Float32Array.from(DX), dys = Float32Array.from(DY), items = Uint32Array.from(ITEM);
   X.length = Y.length = H.length = DX.length = DY.length = ITEM.length = 0;
@@ -83,7 +97,7 @@ export function makeBridgeFinder({ roads, nodes, elevation, log = () => {} }) {
   // ---- which samples are on a bridge
   const flag = new Uint8Array(n); // 1 = over a road, 2 = over low ground
   let over = 0, high = 0;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < nRoad; i++) {
     const x = xs[i], y = ys[i], h = hs[i];
     let isOver = false;
     roadGrid.near(x, y, OVER_R, (j) => {
@@ -106,17 +120,18 @@ export function makeBridgeFinder({ roads, nodes, elevation, log = () => {} }) {
   }
   // grow each bridge stretch a little along its own road (samples of one road piece are in order)
   const grown = flag.slice();
-  for (let i = 0; i < n; i++) if (flag[i]) for (let k = -GROW; k <= GROW; k++) { const j = i + k; if (j >= 0 && j < n && items[j] === items[i] && !grown[j]) grown[j] = flag[i]; }
+  for (let i = 0; i < nRoad; i++) if (flag[i]) for (let k = -GROW; k <= GROW; k++) { const j = i + k; if (j >= 0 && j < n && items[j] === items[i] && !grown[j]) grown[j] = flag[i]; }
   // cells that hold bridge samples: road lines away from them are skipped quickly
   const hot = new Set(); let total = 0;
   for (let i = 0; i < n; i++) if (grown[i]) { total++; hot.add(key(Math.floor(xs[i] / CELL), Math.floor(ys[i] / CELL))); }
-  const stats = { samples: n, ground: gn, over, high, bridgeSamples: total };
-  log(`bridges: ${n} road samples, ${gn} ground points, ${over} over roads, ${high} over low ground`);
+  const stats = { samples: nRoad, laneSamples: n - nRoad, ground: gn, over, high, bridgeSamples: total };
+  log(`bridges: ${nRoad} road samples, ${n - nRoad} junction lane samples, ${gn} ground points, ${over} over roads, ${high} over low ground`);
 
   // nearest road sample running the same way as the drawn line (either direction)
   function match(x, y, ux, uy) {
     let best = -1, bd = MATCH_R * MATCH_R;
     roadGrid.near(x, y, MATCH_R, (j) => {
+      if (j >= nRoad) return; // junction lanes: never the drawn road itself
       if (Math.abs(ux * dxs[j] + uy * dys[j]) < 0.9) return;
       const d = (xs[j] - x) ** 2 + (ys[j] - y) ** 2; if (d < bd) { bd = d; best = j; }
     });

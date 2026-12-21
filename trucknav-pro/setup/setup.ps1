@@ -534,7 +534,7 @@ function Map-Steps($g, $appDir) {
   return , (@(Repair-UnpackerSteps $u) + @($s0, $s1, $s2, $s3, $s3b, $s4))
 }
 
-$MapFormat = 14   # tools/build-mapdata.mjs writes this as meta.json "version" (version.json "mapFormat" wins)
+$MapFormat = 15   # tools/build-mapdata.mjs writes this as meta.json "version" (version.json "mapFormat" wins)
 function Get-SurfaceVersion($dir) { $v = $(if ($dir) { Read-Json (Join-Path $dir 'version.json') } else { $null }); if ($v -and $v.surfaces) { return [int]$v.surfaces }; return 1 }
 function Get-MapFormat($dir) { $v = $(if ($dir) { Read-Json (Join-Path $dir 'version.json') } else { $null }); if ($v -and $v.mapFormat) { return [int]$v.mapFormat }; return $MapFormat }
 $MapNames = @{ 1 = 'before 2.1'; 2 = '2.1 - 2.2'; 3 = '2.3'; 4 = '2.4 or newer' }

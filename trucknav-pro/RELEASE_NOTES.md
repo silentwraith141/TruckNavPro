@@ -8,6 +8,21 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.15.0
+Run Update. It redraws both maps once from the game files you already unpacked (about 10 minutes for ATS and 15 for
+ETS2, sometimes longer on a slow PC), so the road changes below show everywhere.
+- **Cloverleafs look like the real thing.** The highway runs straight through, and the loops and ramps blend into it
+  without pinching or moving its lanes. Ramps that pass over the junction are drawn as bridges at their own height.
+- **Lines carry on smoothly through junctions.** Yellow centre lines and white lane lines no longer break or jump
+  sideways on small two-lane junctions or where one-way roads meet a junction.
+- **Bridges have a black border.** Their lane lines run straight on and off the bridge, and a divided highway's two
+  bridges show as one wide bridge with both yellow centre lines.
+- **Cleaner ramp merges.** No more stray yellow loops, short spurs where a road doubled back through a junction, or a
+  kink where a two-lane ramp joins a merge (Jefferson City, US-54 / US-50).
+- **Road edges don't break at map tile borders.** The edge lines and the road width now match on both sides of a border.
+- **Missing highway pieces are drawn.** Highway pieces the game leaves off its own map (Mannheim: the southbound highway
+  above the cloverleaf) are drawn, while hidden town streets stay hidden.
+
 ## New in 2.14.5
 Run Update. Your maps stay as they are (nothing is redrawn).
 - **Settings search in your language.** Searching Settings now finds settings by the words on your screen, not only by

@@ -15,6 +15,8 @@
 //   6. two-way roads get their centre gap (turn lane, painted or grass median) from where the game's own junction
 //      lanes start at their ends (the map data doesn't give it for "template" roads); stored on the road for the app
 //   7. two roads in line with a short junction piece between them (signs, a road change) are joined at full width
+//  15. one-way roads are moved sideways to line up with the junction lanes they run into (2.15.0; rules 8-14 are in
+//      tileSurface below)
 // The white edge line runs EDGE_IN m inside the shape's edge; on the median side of a divided road the road's own
 // yellow line is the edge (drawn by the app as before), so no white line is traced there.
 //
@@ -29,7 +31,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 6; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.1): lane stubs that lead nowhere left out (rule 12), spikes rounded off more
+export const SURFACE_VERSION = 9; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.1): lane stubs that lead nowhere left out (rule 12), spikes rounded off more; 7, 8 (2.15.0): dangling lane ends taper (13), driveway stubs dropped (14), one-way roads line up with junction lanes (15); 9 (2.15.0): edge lines tested every metre, unknown lanes worked out the same in every tile, no lane drop where a merge lane runs on into a road as wide
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
 const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.6, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
@@ -97,12 +99,16 @@ function roadExtents(left, right, sl, sr, off = 0) {
   return [-(n * LANE_W) / 2 - sl, (n * LANE_W) / 2 + sr];
 }
 // junction pieces whose lanes the map doesn't know: from the road they carry on from (as web/app.js decodeTile)
-function resolveUnknown(raw) {
+// (2.15.0) also from roads just past the area worked on (outside): a tile and its neighbour gave the same rough road
+// different lanes when the road it carries on from was in reach of one and not the other, and the asphalt stepped at
+// the tile edge (Jefferson City, US-54 ramp merge)
+function resolveUnknown(raw, outside = []) {
+  const all = outside.length ? raw.concat(outside) : raw;
   for (const d of raw) {
     if (!d.unknown) continue;
     const p = d.pts, n = p.length; let got = null;
     for (const [ex, ey, ux, uy] of [[p[0], p[1], p[2] - p[0], p[3] - p[1]], [p[n - 2], p[n - 1], p[n - 4] - p[n - 2], p[n - 3] - p[n - 1]]]) {
-      for (const o of raw) {
+      for (const o of all) {
         if (o.unknown || o === d) continue;
         const q = o.pts, m = q.length;
         for (const [qx, qy, vx, vy] of [[q[0], q[1], q[2] - q[0], q[3] - q[1]], [q[m - 2], q[m - 1], q[m - 4] - q[m - 2], q[m - 3] - q[m - 1]]]) {
@@ -119,8 +125,8 @@ function resolveUnknown(raw) {
   }
 }
 // every piece in the 3 x 3 tiles round (tx, ty), each once (a piece is stored whole in every tile it touches)
-function gather(getTile, tx, ty, size, box, offs = null) {
-  const seen = new Set(), raw = [], curves = [];
+function gather(getTile, tx, ty, size, box, offs = null, shifts = null) {
+  const seen = new Set(), raw = [], curves = [], outside = []; // outside: roads past the box, only to tell unknown lanes
   const hits = (p) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); } return x1 >= box[0] && x0 <= box[2] && y1 >= box[1] && y0 <= box[3]; };
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const d = getTile(tx + i, ty + j); if (!d) continue;
@@ -128,8 +134,9 @@ function gather(getTile, tx, ty, size, box, offs = null) {
     for (const [cls, , enc, left, right, flags, shL, shR, off0] of d.r || []) {
       if (left === undefined) continue;
       const p0 = dec(enc, ox, oy), key = 'r' + p0.join(','); if (seen.has(key)) continue; seen.add(key);
-      if (!hits(p0)) continue;
-      for (const part of splitBacktracks(p0)) raw.push({ key, off: offs && offs.has(key) ? offs.get(key) : off0 || 0, pts: smoothLine(part), cls, left, right, flags, unknown: left < 0 || right < 0, sl: shL != null && shL >= 0 ? shL : (cls === 0 ? 1.5 : 0.6), sr: shR != null && shR >= 0 ? shR : (cls === 0 ? 1.5 : 0.6) });
+      if (!hits(p0)) { if (left >= 0 && right >= 0) outside.push({ pts: p0, left, right }); continue; }
+      const sh = shifts && shifts.get(key), parts = splitBacktracks(p0);
+      for (const part of parts) raw.push({ key, off: offs && offs.has(key) ? offs.get(key) : off0 || 0, pts: sh ? shiftLine(smoothLine(part), parts.length > 1 ? (sh[0] + sh[1]) / 2 : sh[0], parts.length > 1 ? (sh[0] + sh[1]) / 2 : sh[1]) : smoothLine(part), cls, left, right, flags, unknown: left < 0 || right < 0, sl: shL != null && shL >= 0 ? shL : (cls === 0 ? 1.5 : 0.6), sr: shR != null && shR >= 0 ? shR : (cls === 0 ? 1.5 : 0.6) });
     }
     for (const [, marks, enc] of d.c || []) { // marks 0: a lane through a crossroads (stop signs, lights)
       const p0 = dec(enc, ox, oy), key = 'c' + p0.join(','); if (seen.has(key)) continue; seen.add(key);
@@ -137,7 +144,7 @@ function gather(getTile, tx, ty, size, box, offs = null) {
       curves.push({ pts: smoothLine(p0), marks: !!marks });
     }
   }
-  resolveUnknown(raw);
+  resolveUnknown(raw, outside);
   const cm = splitsAsRamps(curves.map((c) => c.pts), curves.map((c) => c.marks));
   curves.forEach((c, i) => { c.cross = !cm[i]; });
   const pieces = [];
@@ -233,10 +240,39 @@ function dropStubs(pieces) {
   }
   return pieces;
 }
+// rule 14 (2.15.0, map surfaces 7): driveways to nowhere. A side turning the map has no road for is a little fan of
+// junction lanes that all start from one point off the road; they meet each other there, so rule 12 kept them, and the
+// road bulged out at every farm gate and car park entrance. A point where lanes end that is off the road's asphalt and
+// that every lane leaves the same way (none carries on through it) leads nowhere: its short lanes (under DRIVE_M) are
+// left out (once: see below).
+const DRIVE_M = 20;
+function dropDriveways(pieces) {
+  for (let pass = 0; pass < 1; pass++) { // once only: going on, a real junction's lanes can be eaten away from a far end
+    const G = 3, grid = new Map(), key = (x, y) => Math.floor(x / G) * 1e6 + Math.floor(y / G);
+    const endsOf = (pc) => { const p = pc.pts, n = p.length, a = dirAt(p, 0), b = dirAt(p, n / 2 - 1); return [[p[0], p[1], a[0], a[1]], [p[n - 2], p[n - 1], -b[0], -b[1]]]; }; // point, direction into the piece
+    pieces.forEach((pc, i) => { for (const [x, y, ux, uy] of endsOf(pc)) { const k = key(x, y); let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push({ i, x, y, ux, uy }); } });
+    const at = (x, y) => { const out = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const E of grid.get(key(x, y) + a * 1e6 + b) || []) if ((E.x - x) ** 2 + (E.y - y) ** 2 < 2.25) out.push(E); return out; };
+    const onRoad = (x, y) => pieces.some((pc) => { if (!pc.road) return false; const p = pc.pts; for (let k = 0; k + 3 < p.length; k += 2) { const dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1], L2 = dx * dx + dy * dy || 1, t = ((x - p[k]) * dx + (y - p[k + 1]) * dy) / L2; if (t < -0.05 || t > 1.05) continue; const lat = ((x - p[k]) * -dy + (y - p[k + 1]) * dx) / Math.sqrt(L2); if (lat >= pc.lo - 0.5 && lat <= pc.hi + 0.5) return true; } return false; });
+    const roadEndNear = (x, y) => pieces.some((pc) => { if (!pc.road && !pc.cross) return false; const p = pc.pts, n = p.length; return (p[0] - x) ** 2 + (p[1] - y) ** 2 < GAP_M * GAP_M || (p[n - 2] - x) ** 2 + (p[n - 1] - y) ** 2 < GAP_M * GAP_M; }); // a road that rule 1 joins it to
+    const drop = new Set();
+    pieces.forEach((pc, i) => {
+      if (pc.road || pc.cross || lenOf(pc.pts) >= DRIVE_M) return;
+      for (const [x, y] of endsOf(pc)) {
+        const here = at(x, y).filter((E) => E.i !== i || (E.x === x && E.y === y)); if (here.some((E) => pieces[E.i].road || pieces[E.i].cross) || roadEndNear(x, y)) continue;
+        let through = false; for (let u = 0; u < here.length && !through; u++) for (let v = u + 1; v < here.length && !through; v++) through = here[u].i !== here[v].i && here[u].ux * here[v].ux + here[u].uy * here[v].uy < -0.8; // one lane carries on from another
+        if (through || onRoad(x, y)) continue;
+        for (const E of here) if (lenOf(pieces[E.i].pts) < DRIVE_M && !pieces[E.i].road && !pieces[E.i].cross) drop.add(E.i);
+      }
+    });
+    if (!drop.size) return pieces;
+    pieces = pieces.filter((_, i) => !drop.has(i));
+  }
+  return pieces;
+}
 // ---- the surface of one tile
-export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
+export function tileSurface(getTile, tx, ty, size, offs = null, edits = null, shifts = null) {
   const ox = tx * size, oy = ty * size, box = [ox - MARGIN, oy - MARGIN, ox + size + MARGIN, oy + size + MARGIN];
-  const pieces = dropStubs(gather(getTile, tx, ty, size, box, offs));
+  const pieces = dropDriveways(dropStubs(gather(getTile, tx, ty, size, box, offs, shifts)));
   if (!pieces.length) return null;
   const polys = [], kinds = []; // kinds: for the debug view only
   // the ends of the pieces: point, direction into the piece, extents in that direction's frame
@@ -287,7 +323,12 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
     // narrow only for a real drop: something narrower carries on that includes a road (a lane drop, a merge, shoulders
     // getting narrower), or only junction lanes but fewer than the road has lanes (two lanes into one). Junction lanes
     // alone never narrow a road: they have no shoulders. A crossroads keeps the road's full width.
-    const drop = d > 0.3 && !conts.some((N) => pieces[N.i].cross) && (roadsOn > 0 || conts.length < lanesW);
+    // (2.15.0) not where the junction's lanes run on into a road at least as wide as this one: they're a merge's or a
+    // split's lanes, and rule 8 eases them out to that road's edges, so narrowing here first made an S in the edge
+    // (Jefferson City, US-54: a 2-lane ramp onto a 1-lane merge lane that joins a 2-lane road)
+    const widensOn = roadsOn === 0 && conts.every((N) => { const P = pieces[N.i], q = P.pts, m = q.length, fx = N.e ? q[0] : q[m - 2], fy = N.e ? q[1] : q[m - 1];
+      return near(fx, fy, 3).some((F) => F.i !== N.i && F.i !== W.i && pieces[F.i].road && !pieces[F.i].jp && Math.max(1, pieces[F.i].left + pieces[F.i].right) >= lanesW); });
+    const drop = d > 0.3 && !conts.some((N) => pieces[N.i].cross) && (roadsOn > 0 || (conts.length < lanesW && !widensOn));
     if (drop) { const LT = Math.min(Math.max(6, 5 * d), 40, 0.45 * lenOf(pc.pts)); pc.cut[W.e] = W.e ? { lo: -tb, hi: -ta, L: LT } : { lo: ta, hi: tb, L: LT }; }
     for (const N of conts) { linked.add(N); linked.add(W); joins.push([W, N, drop ? ta : W.a, drop ? tb : W.b]); }
     // a junction's lanes where they leave a road: kept within the road's edges, so the junction meets the road exactly
@@ -403,6 +444,34 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
       if (mids.some((m) => (m[0] - x) ** 2 + (m[1] - y) ** 2 < 36)) v[e] = [-CURVE_HALF, CURVE_HALF];
     }
   }
+  // rule 3: a dead end with asphalt just ahead: carry it on to meet it
+  const segGrid = new Map(), SG = 16;
+  pieces.forEach((pc, i) => { const p = pc.pts; for (let k = 0; k + 3 < p.length; k += 2) { const x0 = Math.floor(Math.min(p[k], p[k + 2]) / SG), x1 = Math.floor(Math.max(p[k], p[k + 2]) / SG), y0 = Math.floor(Math.min(p[k + 1], p[k + 3]) / SG), y1 = Math.floor(Math.max(p[k + 1], p[k + 3]) / SG); for (let a = x0; a <= x1; a++) for (let b = y0; b <= y1; b++) { const key = a * 1e6 + b; let arr = segGrid.get(key); if (!arr) segGrid.set(key, (arr = [])); arr.push(i, k); } } });
+  const onAsphalt = (x, y, self) => {
+    const a = segGrid.get(Math.floor(x / SG) * 1e6 + Math.floor(y / SG)); if (!a) return false;
+    for (let q = 0; q < a.length; q += 2) {
+      const i = a[q]; if (i === self) continue;
+      const pc = pieces[i], p = pc.pts, k = a[q + 1], dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1], L2 = dx * dx + dy * dy || 1;
+      const t = ((x - p[k]) * dx + (y - p[k + 1]) * dy) / L2; if (t < -0.02 || t > 1.02) continue;
+      const lat = ((x - p[k]) * -dy + (y - p[k + 1]) * dx) / Math.sqrt(L2);
+      if (lat >= pc.lo - 0.2 && lat <= pc.hi + 0.2) return true;
+    }
+    return false;
+  };
+  // rule 13 (2.15.0, map surfaces 7): a junction lane that stops dead beside the road (a lane of the junction piece the
+  // map gives no road for) tapers away into the asphalt next to it over its last metres, as a lane drop does, instead of
+  // ending square: those square ends were the bumps and notches round junctions like the Mannheim cloverleaf
+  const dangling = (E) => !linked.has(E) && !near(E.x, E.y, 2.5).some((F) => F.i !== E.i) && !onAsphalt(E.x, E.y, E.i);
+  for (const E of ends) {
+    const pc = pieces[E.i]; if (pc.road || pc.cross || !dangling(E)) continue;
+    let ahead = false; for (let s = 1; s <= REACH_M && !ahead; s += 0.5) ahead = onAsphalt(E.x - E.ux * s, E.y - E.uy * s, E.i); if (ahead) continue; // rule 3 carries it on
+    const tot = lenOf(pc.pts); if (tot < 8) continue;
+    const ex = pc.sh ? pc.sh[E.e] : [pc.lo, pc.hi], back = Math.min(4, tot / 3);
+    const bx = E.x + E.ux * back, by = E.y + E.uy * back, [nx, ny] = nrm(E.ux, E.uy), side = (t) => { for (let d = 0.5; d <= 2.5; d += 0.5) { const tt = t + Math.sign(t) * d, q = E.e ? -tt : tt; if (onAsphalt(bx + nx * q, by + ny * q, E.i)) return true; } return false; };
+    const onHi = side(ex[1] + 0.01), onLo = side(ex[0] - 0.01); if (onHi === onLo) continue; // asphalt on neither side (a real dead end) or both (between two roads: filled anyway)
+    const L = Math.min(30, 0.6 * tot), t = onHi ? ex[1] : ex[0], c = { lo: t, hi: t, L };
+    pc.cut[E.e] = pc.cut[E.e] ? { lo: Math.max(pc.cut[E.e].lo, c.lo), hi: Math.min(pc.cut[E.e].hi, c.hi), L: Math.max(pc.cut[E.e].L, L) } : c;
+  }
   // the pieces themselves (narrowed at their ends where rule 2 says)
   const crossIdx = new Set();
   for (const pc of pieces) {
@@ -423,20 +492,7 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
   // the gaps between joined ends, filled
   for (const [W, N, ta, tb] of joins) { polys.push(hull([at(W, ta), at(W, tb), at(N, N.a), at(N, N.b)])); kinds.push('gap'); }
   for (const q of lofts) { polys.push(q); kinds.push('loft'); }
-  // rule 3: a dead end with asphalt just ahead: carry it on to meet it
-  const segGrid = new Map(), SG = 16;
-  pieces.forEach((pc, i) => { const p = pc.pts; for (let k = 0; k + 3 < p.length; k += 2) { const x0 = Math.floor(Math.min(p[k], p[k + 2]) / SG), x1 = Math.floor(Math.max(p[k], p[k + 2]) / SG), y0 = Math.floor(Math.min(p[k + 1], p[k + 3]) / SG), y1 = Math.floor(Math.max(p[k + 1], p[k + 3]) / SG); for (let a = x0; a <= x1; a++) for (let b = y0; b <= y1; b++) { const key = a * 1e6 + b; let arr = segGrid.get(key); if (!arr) segGrid.set(key, (arr = [])); arr.push(i, k); } } });
-  const onAsphalt = (x, y, self) => {
-    const a = segGrid.get(Math.floor(x / SG) * 1e6 + Math.floor(y / SG)); if (!a) return false;
-    for (let q = 0; q < a.length; q += 2) {
-      const i = a[q]; if (i === self) continue;
-      const pc = pieces[i], p = pc.pts, k = a[q + 1], dx = p[k + 2] - p[k], dy = p[k + 3] - p[k + 1], L2 = dx * dx + dy * dy || 1;
-      const t = ((x - p[k]) * dx + (y - p[k + 1]) * dy) / L2; if (t < -0.02 || t > 1.02) continue;
-      const lat = ((x - p[k]) * -dy + (y - p[k + 1]) * dx) / Math.sqrt(L2);
-      if (lat >= pc.lo - 0.2 && lat <= pc.hi + 0.2) return true;
-    }
-    return false;
-  };
+  // rule 3: a dead end with asphalt just ahead: carry it on to meet it (asphalt test moved up, used by rule 13)
   for (const E of ends) {
     if (linked.has(E)) continue;
     if (near(E.x, E.y, 2.5).some((F) => F.i !== E.i)) continue; // meets other pieces right here (a junction)
@@ -491,8 +547,11 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null) {
   };
   const lines = [];
   for (const r of inner) {
-    const P = r.map((q) => [q.X / SC, q.Y / SC]); if (P.length < 3) continue;
-    P.push(P[0]);
+    const P0 = r.map((q) => [q.X / SC, q.Y / SC]); if (P0.length < 3) continue;
+    P0.push(P0[0]);
+    // tested every metre or so (2.15.0): a long straight bit of outline that ran up to a median was dropped whole, so the
+    // edge line stopped metres short (Jefferson City, US-54 ramp merge: an 11 m gap)
+    const P = [P0[0]]; for (let k = 1; k < P0.length; k++) { const a = P0[k - 1], b = P0[k], m = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1])); for (let j = 1; j < m; j++) P.push([a[0] + ((b[0] - a[0]) * j) / m, a[1] + ((b[1] - a[1]) * j) / m]); P.push(b); }
     let cur = [];
     for (let k = 0; k < P.length; k++) {
       const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
@@ -588,6 +647,100 @@ export function inferOffsets(getTile, keys, size, log = () => {}) {
 }
 
 
+// ---- rule 15 (2.15.0): one-way roads line up with the junction lanes they run into
+// The game places a one-way road's lanes beside its centre line in a way the map data doesn't say (for many road
+// types they sit up to half a lane towards the median), while the app centres them on the line. Where the road meets
+// a junction, its lanes then jumped sideways onto the junction's own lanes (Mannheim: the road above the loop sat 2 m
+// off the road below). The real lane positions are where the junction's lanes start, so each one-way road end that
+// meets junction lanes is measured there, and the road is moved sideways by that much: the whole way along a run of
+// roads that carry on from each other, changing gradually along the run when its two ends differ.
+// Stored on the road (fields 9 and 10: metres to the right of the line at its first and last point) for the app.
+export function shiftLine(pts, s0, s1) {
+  const n = pts.length / 2; if (n < 2 || (!s0 && !s1)) return pts;
+  const cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(pts[2 * i] - pts[2 * i - 2], pts[2 * i + 1] - pts[2 * i - 1]));
+  const L = cum[n - 1] || 1, out = new Array(pts.length);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = pts[2 * b] - pts[2 * a], dy = pts[2 * b + 1] - pts[2 * a + 1], l = Math.hypot(dx, dy) || 1;
+    const t = cum[i] / L, d = s0 + (s1 - s0) * t;
+    out[2 * i] = pts[2 * i] - (dy / l) * d; out[2 * i + 1] = pts[2 * i + 1] + (dx / l) * d; // +d = right of travel, as web/app.js offsetInto
+  }
+  return out;
+}
+const SHIFT_MIN = 0.4, SHIFT_MAX = 3.4;
+export function inferShifts(getTile, keys, size, offs = null, log = () => {}) {
+  const info = new Map(), meas = new Map(), pk = (x, y) => `${Math.round(x)}_${Math.round(y)}`; // meas: key -> [end0, end1]
+  for (const k of keys) {
+    const [tx, ty] = k.split('_').map(Number), ox = tx * size, oy = ty * size;
+    const pieces = gather(getTile, tx, ty, size, [ox - 20, oy - 20, ox + size + 20, oy + size + 20], offs);
+    const ce = []; // junction lane ends: x, y, direction
+    for (const pc of pieces) if (!pc.road) { const p = pc.pts, n = p.length / 2; if (n < 2) continue; ce.push([p[0], p[1], ...dirAt(p, 0)], [p[2 * n - 2], p[2 * n - 1], ...dirAt(p, n - 1)]); }
+    for (const pc of pieces) {
+      if (!pc.road || pc.jp || (pc.left > 0) === (pc.right > 0)) continue; // one-way roads only (left or right lanes, not both)
+      const p = pc.pts, n = p.length / 2, nl = Math.max(pc.left, pc.right);
+      if (!info.has(pc.key)) info.set(pc.key, { n: nl, len: lenOf(p), ends: [[p[0], p[1], ...dirAt(p, 0)], [p[2 * n - 2], p[2 * n - 1], ...dirAt(p, n - 1)]] });
+      for (const e of [0, 1]) {
+        const [x, y, ux, uy] = info.get(pc.key).ends[e]; if (x < ox || x >= ox + size || y < oy || y >= oy + size) continue; // each end once
+        const [nx, ny] = nrm(ux, uy), lats = [];
+        for (const [cx, cy, vx, vy] of ce) {
+          const dx = cx - x, dy = cy - y; if (Math.abs(dx * ux + dy * uy) > 2.5 || Math.abs(vx * ux + vy * uy) < 0.9) continue;
+          const lat = dx * nx + dy * ny; if (Math.abs(lat) < (nl / 2 + 1) * LANE_W) lats.push(lat);
+        }
+        if (!lats.length) continue;
+        // one sideways move that puts the most lanes onto junction lanes (lanes half a lane off matched different
+        // neighbours lane by lane, so the old per-lane match gave up: Mannheim's 3-lane road above the loop)
+        const want = []; for (let i = 0; i < nl; i++) want.push((i + 0.5 - nl / 2) * LANE_W);
+        let best = null;
+        for (const l of lats) for (const w of want) {
+          const s = l - w; if (Math.abs(s) > SHIFT_MAX) continue;
+          let hit = 0, res = 0; const ds = [];
+          for (const w2 of want) { let b = null; for (const l2 of lats) { const r = l2 - w2 - s; if (Math.abs(r) < 0.6 && (b === null || Math.abs(r) < Math.abs(b))) b = r; } if (b !== null) { hit++; res += Math.abs(b); ds.push(s + b); } }
+          if (!best || hit > best.hit || (hit === best.hit && (res < best.res - 0.05 || (Math.abs(res - best.res) <= 0.05 && Math.abs(s) < Math.abs(best.s))))) best = { hit, res, s, ds };
+        }
+        if (!best || best.hit < Math.min(nl, 2)) continue; // the lanes don't fit one move: no guess
+        const ds = best.ds, m = ds.reduce((a, b) => a + b, 0) / ds.length;
+        let a = meas.get(pc.key); if (!a) meas.set(pc.key, (a = [null, null])); a[e] = Math.abs(m) < SHIFT_MIN ? 0 : Math.round(m * 10) / 10;
+      }
+    }
+  }
+  // runs of one-way roads that carry on from each other (two road ends meet in line, same lanes, nothing else there)
+  const at = new Map(); for (const [key, r] of info) r.ends.forEach(([x, y], e) => { const k = pk(x, y); let a = at.get(k); if (!a) at.set(k, (a = [])); a.push([key, e]); });
+  const link = (key, e) => { // the road end that carries on from this one, or null
+    const r = info.get(key), [x, y, ux, uy] = r.ends[e], a = at.get(pk(x, y)); if (!a || a.length !== 2) return null;
+    const [ok, oe] = a[0][0] === key && a[0][1] === e ? a[1] : a[0]; if (ok === key) return null;
+    const q = info.get(ok), [, , vx, vy] = q.ends[oe]; if (q.n !== r.n) return null;
+    const dot = ux * vx + uy * vy; if ((e === oe ? -dot : dot) < 0.9) return null; // in line, same way on
+    return [ok, oe];
+  };
+  const out = new Map(), done = new Set(); let runs = 0, moved = 0;
+  for (const start of info.keys()) {
+    if (done.has(start)) continue;
+    // walk back to the run's first piece, then forward along it
+    let key = start, e = 0, guard = 0;
+    for (;;) { const l = link(key, e); if (!l || l[0] === start || ++guard > 5000) break; key = l[0]; e = 1 - l[1]; }
+    const run = []; let k2 = key, from = e; guard = 0; // from: the end we enter by
+    for (;;) { if (done.has(k2)) break; done.add(k2); run.push([k2, from]); const l = link(k2, 1 - from); if (!l || ++guard > 5000) break; k2 = l[0]; from = l[1]; }
+    runs++;
+    const first = meas.get(run[0][0]), last = meas.get(run[run.length - 1][0]);
+    const v0 = first ? first[run[0][1]] : null, v1 = last ? last[1 - run[run.length - 1][1]] : null;
+    // the far end's value is measured against the last piece's own direction; along the run all pieces face the same way
+    // only if they were drawn the same way, so convert every value to the run's direction (+ = right of travel along the run)
+    const flipOf = ([, f]) => (f === 1 ? -1 : 1); // a piece entered by its last point runs backwards along the run
+    const a0 = v0 === null ? null : v0 * flipOf(run[0]), a1 = v1 === null ? null : v1 * flipOf(run[run.length - 1]);
+    if (a0 === null && a1 === null) continue;
+    const s0 = a0 ?? a1, s1 = a1 ?? a0; if (!s0 && !s1) continue;
+    const total = run.reduce((t, [k]) => t + info.get(k).len, 0) || 1; let pos = 0;
+    for (const r of run) {
+      const L = info.get(r[0]).len, ta = pos / total, tb = (pos + L) / total; pos += L;
+      const va = s0 + (s1 - s0) * ta, vb = s0 + (s1 - s0) * tb, f = flipOf(r);
+      out.set(r[0], f === 1 ? [Math.round(va * 100) / 100, Math.round(vb * 100) / 100] : [Math.round(-vb * 100) / 100, Math.round(-va * 100) / 100]);
+      moved++;
+    }
+  }
+  let ends = 0; for (const a of meas.values()) for (const v of a) if (v) ends++;
+  log(`lane line-up: ${meas.size} one-way roads measured at junctions (${ends} ends off by ${SHIFT_MIN} m or more), ${moved} roads in ${runs} runs moved`);
+  return out;
+}
+
 // ---- your own road edits (Road Editor): <map folder>/road-edits.json, applied when the surfaces are drawn
 export function loadEdits(dir) {
   let d = null; try { d = JSON.parse(fs.readFileSync(path.join(dir, 'road-edits.json'), 'utf8')); } catch { return null; }
@@ -621,12 +774,12 @@ export function addSurfaces(dir, log = console.log, only = null) {
   // in rows, so the neighbours a tile needs are still in the cache
   const keys = (only ? only.filter((k) => have.has(k)) : [...have]).slice().sort((a, b) => { const [ax, ay] = a.split('_').map(Number), [bx, by] = b.split('_').map(Number); return ay - by || ax - bx; });
   log(`road surfaces: ${keys.length} tiles (about 10 minutes for a whole map, once)`);
-  const t0 = Date.now(), offs = inferOffsets(getTile, keys, size, log), edits = loadEdits(dir);
+  const t0 = Date.now(), offs = inferOffsets(getTile, keys, size, log), shifts = inferShifts(getTile, keys, size, offs, log), edits = loadEdits(dir);
   if (edits) log(`road surfaces: with ${edits.length} of your own road edits`);
   const out = new Map(); let n = 0;
   for (const k of keys) {
     const [x, y] = k.split('_').map(Number);
-    let s = null; try { s = tileSurface(getTile, x, y, size, offs, edits); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
+    let s = null; try { s = tileSurface(getTile, x, y, size, offs, edits, shifts); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
     out.set(k, s);
     if (++n % 200 === 0) log(`  road surfaces: ${n} / ${keys.length} tiles`);
   }
@@ -635,11 +788,13 @@ export function addSurfaces(dir, log = console.log, only = null) {
     const [x0, y0] = k.split('_').map(Number);
     const f = path.join(dir, 'tiles', 'L0', `${k}.json.gz`), d = JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
     if (s) d.s = s; else delete d.s;
-    // the centre gaps on the roads themselves (field 8), for the app's lane lines
+    // the centre gaps (field 8) and the sideways moves (fields 9, 10: rule 15) on the roads themselves, for the app
     for (const e of d.r || []) {
       if (e[3] === undefined) continue;
-      const off = offs.get('r' + dec(e[2], x0 * size, y0 * size).join(','));
-      if (off) { while (e.length < 8) e.push(-1); e[8] = off; } else if (e.length > 8) e.length = 8;
+      const key = 'r' + dec(e[2], x0 * size, y0 * size).join(','), off = offs.get(key), sh = shifts.get(key);
+      if (e.length > 8) e.length = 8;
+      if (off || sh) { while (e.length < 8) e.push(-1); e[8] = off || 0; }
+      if (sh) e.push(sh[0], sh[1]);
     }
     fs.writeFileSync(f, zlib.gzipSync(JSON.stringify(d), { level: 9 }));
   }

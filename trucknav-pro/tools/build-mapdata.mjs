@@ -18,6 +18,8 @@ import { readFootprints, tileBuildings } from './buildings.mjs';
 import { makeBridgeFinder } from './bridges.mjs';
 import { roundaboutWays } from './roundabout.mjs';
 import { addSurfaces } from './surfaces.mjs';
+import { cutHairpins } from './hairpins.mjs';
+import { pickScenery, lookKind } from './scenery.mjs';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, v, i, a) => (v.startsWith('--') ? [...acc, [v.slice(2), a[i + 1]]] : acc), []),
@@ -230,10 +232,73 @@ function initBridges() {
   if (!fs.existsSync(rf) || !fs.existsSync(nf)) { log('bridges: no road files, skipped'); return; }
   try {
     const nodes = new Map(); for (const nd of readJson(nf)) nodes.set(String(nd.uid), { x: nd.x, y: nd.y, z: nd.z, rotation: nd.rotation || 0 });
-    const roads = readJson(rf).map((r) => ({ startNodeUid: r.startNodeUid, endNodeUid: r.endNodeUid, hidden: r.hidden }));
+    const roads = readJson(rf).map((r) => ({ startNodeUid: r.startNodeUid, endNodeUid: r.endNodeUid, hidden: r.hidden, look: r.roadLookToken, ...(r.hidden ? { length: r.length } : {}) }));
+    sceneryRoads(nodes, roads);
     const elevation = fs.existsSync(ef) ? readJson(ef) : [];
-    BRIDGES = makeBridgeFinder({ roads, nodes, elevation, log });
+    BRIDGES = makeBridgeFinder({ roads, nodes, elevation, lanes: junctionLanes(nodes), log });
   } catch (e) { log('bridges: skipped (' + e.message + ')'); BRIDGES = null; }
+}
+// Scenery roads that join a junction (2.15.0). The game hides some roads from its own map: ones you can't drive (behind
+// barriers, at the map's edge) that are still there to look at. The map generator leaves them out, so a junction's
+// lanes that lead onto one just started from nothing (Mannheim: the southbound highway above the cloverleaf, and the
+// ramp on the right). The hidden roads that join a real junction are drawn, up to SCENERY_MAX metres out from it, so the
+// highway carries on past the junction as it does in the game. Drawn only: never on a route (they aren't in the graph).
+// Shape: the game's own curve between the two road nodes (a Hermite curve along each node's heading, as the lane curves).
+const SCENERY_MAX = 600, SCENERY = [];
+function sceneryRoads(nodes, roads) {
+  const lf = path.join(args.parsed, `${MAP}-roadLooks.json`), pf = path.join(args.parsed, `${MAP}-prefabs.json`);
+  if (!fs.existsSync(lf) || !fs.existsSync(pf)) return;
+  const looks = new Map(); for (const l of readJson(lf)) looks.set(l.token, l);
+  const used = pickScenery({ roads, nodes, looks, prefabs: readJson(pf), max: SCENERY_MAX });
+  if (!used.size) return;
+  const kind = lookKind;
+  for (const i of used) {
+    const r = roads[i], a = nodes.get(String(r.startNodeUid)), b = nodes.get(String(r.endNodeUid)), l = looks.get(r.look);
+    if (!a || !b) continue;
+    const L = r.length || Math.hypot(b.x - a.x, b.y - a.y);
+    const pts = hermite([a.x, a.y], [Math.cos(a.rotation) * L, Math.sin(a.rotation) * L], [b.x, b.y], [Math.cos(b.rotation) * L, Math.sin(b.rotation) * L], Math.max(2, Math.ceil(L / 5)));
+    const left = (l.lanesLeft || []).length, right = (l.lanesRight || []).length, sh = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v * 10) / 10 : -1);
+    SCENERY.push([{ cls: kind(l), lanes: left + right, left, right, flags: 0, shL: sh(l.shoulderSpaceLeft), shR: sh(l.shoulderSpaceRight) }, simplify(pts, 0.05)]);
+  }
+  log(`scenery roads: ${SCENERY.length} hidden roads joined onto junctions drawn (up to ${SCENERY_MAX} m out)`);
+}
+// Lane curves inside junction pieces with a height for every point (2.15), so a road passing over the middle of a
+// junction is found as an overpass (Mannheim: the cloverleaf ramp over the junction below was drawn as one flat blob).
+// The pieces don't give lane heights on the map, so each point gets the height of the piece's own road nodes,
+// weighted by how close they are (a flat junction: its height; a sloping ramp piece: in between).
+function junctionLanes(nodes) {
+  if (!HAS_PREFAB_LANES) return [];
+  const pf = path.join(args.parsed, `${MAP}-prefabs.json`), df = path.join(args.parsed, `${MAP}-prefabDescriptions.json`);
+  const descs = new Map(); for (const d of readJson(df)) descs.set(d.token, d);
+  const out = [];
+  for (const p of readJson(pf)) {
+    if (p.hidden) continue;
+    const d = descs.get(p.token); if (!d || !d.nodes || d.nodes.length < 2 || !(d.navCurves || []).length) continue;
+    const origin = d.nodes[p.originNodeIndex || 0], on = nodes.get(String((p.nodeUids || [])[0]));
+    if (!origin || !on) continue;
+    const rot = (on.rotation || 0) - (origin.rotation || 0), c = Math.cos(rot), s = Math.sin(rot);
+    const tp = (lx, ly) => { const px = lx - origin.x, py = ly - origin.y; return [c * px - s * py + on.x, s * px + c * py + on.y]; };
+    const tv = ([vx, vy]) => [c * vx - s * vy, s * vx + c * vy];
+    const nu = (p.nodeUids || []).length, oc = (p.originNodeIndex || 0) % Math.max(1, nu), real = [];
+    let off = 0;
+    for (let k = 0; k < d.nodes.length && k < nu; k++) {
+      const rn = nodes.get(String(p.nodeUids[(k - oc + nu) % nu])); if (!rn || !Number.isFinite(rn.z)) continue;
+      const q = tp(d.nodes[k].x, d.nodes[k].y); off = Math.max(off, Math.hypot(q[0] - rn.x, q[1] - rn.y)); real.push(rn);
+    }
+    if (off > 3 || !real.length) continue; // same placement check as the drawn lane curves
+    const zAt = (x, y) => { let w = 0, h = 0; for (const rn of real) { const d2 = (rn.x - x) ** 2 + (rn.y - y) ** 2; if (d2 < 0.25) return rn.z; w += 1 / d2; h += rn.z / d2; } return h / w; };
+    for (const cv of d.navCurves) {
+      if (!cv.start || !cv.end) continue;
+      const p0 = tp(cv.start.x, cv.start.y), p1 = tp(cv.end.x, cv.end.y), L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      if (L < 0.5) continue;
+      const m0 = tv(dirOf(PREFAB_CONV, cv.start.rotation || 0)).map((v) => v * L), m1 = tv(dirOf(PREFAB_CONV, cv.end.rotation || 0)).map((v) => v * L);
+      const pts = hermite(p0, m0, p1, m1, Math.max(2, Math.ceil(L / 6))), z = [];
+      for (let i = 0; i < pts.length; i += 2) z.push(zAt(pts[i], pts[i + 1]));
+      out.push({ pts, z });
+    }
+  }
+  log(`bridges: ${out.length} junction lanes with heights`);
+  return out;
 }
 // ------------------------------------------------------------------ geojson
 async function readGeojson() {
@@ -261,9 +326,10 @@ async function readGeojson() {
       const props = { cls, lanes: left + right, left, right, flags: p.prefab ? 1 : 0, shL: sh(p.shoulderSpaceLeft), shR: sh(p.shoulderSpaceRight) };
       if (p.prefab && HAS_PREFAB_LANES) PENDING.push([props, flatten(g.coordinates)]); // decided once the lane curves are known (keepOrHide)
       else {
-        const flat = flatten(g.coordinates);
-        addFeature('r', props, flat);
-        if (BRIDGES) for (const b of BRIDGES.runs(flat)) { addFeature('g', { ...props, h: b.h }, b.pts); BRIDGE_PIECES++; }
+        for (const flat of cutHairpins(flatten(g.coordinates))) {
+          addFeature('r', props, flat);
+          if (BRIDGES) for (const b of BRIDGES.runs(flat)) { addFeature('g', { ...props, h: b.h }, b.pts); BRIDGE_PIECES++; }
+        }
       }
       used++;
     } else if ((p.type === 'prefab' || p.type === 'mapArea') && g.type === 'Polygon') {
@@ -679,6 +745,7 @@ const routing = buildRouting();
 buildPlaces(routing);
 initBridges();
 await readGeojson();
+for (const [props, flat] of SCENERY) addFeature('r', props, flat); // scenery roads joined onto junctions (2.15.0)
 BRIDGES = null;
 { // buildings (when the unpacker's footprints step has run)
   const fp = path.join(args.gen, `${GAME}-footprints.geojson`);
@@ -699,7 +766,7 @@ log(`${PLACES.shields.length} road signs` + (PLACES.shields.length ? ` (e.g. ${[
 fs.writeFileSync(path.join(OUT, 'places.json'), JSON.stringify(PLACES));
 const tileIndex = writeTiles();
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify({
-  game: GAME, version: 14, appVersion: (() => { try { return JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).version; } catch { return ''; } })(), builtAt: new Date().toISOString(),
+  game: GAME, version: 15, appVersion: (() => { try { return JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).version; } catch { return ''; } })(), builtAt: new Date().toISOString(),
   bounds: Object.fromEntries(Object.entries(bounds).map(([k, v]) => [k, Math.round(v)])),
   levels: tileIndex,
 }));
