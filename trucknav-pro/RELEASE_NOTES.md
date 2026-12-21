@@ -30,6 +30,10 @@ Run Update with the game closed, so the new GPS plugin is installed. Update also
   line over the water, there's no more "Make a U-turn" as you drive off the boat, and the route carries on from the
   far port. The game's own route over a ferry is now followed past the crossing too (before, it stopped at the second
   port).
+- **Left and right at exits, ramps and forks.** "Keep left", "Take the exit on the right" and "Take the ramp on the
+  left" now go by which side of the other road yours lies on. Before, where both ways ran almost straight on, the side
+  came from which way your road bent by a degree or two, so it was often the wrong one. A stub of road that ends after
+  a few metres no longer makes a keep or exit prompt where the road simply runs on.
 - **Update closes the TruckNav Pro window.** The window on your PC is closed while Update replaces the app and opened
   again with the new version when it starts, instead of staying open on the old one.
 - **Starting TruckNav Pro in the middle of a trip.** The game keeps its route from where it was planned, so after a

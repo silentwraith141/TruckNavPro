@@ -67,4 +67,13 @@ for (const gap of [35, 60, 120]) {
   const md = G.done(), st = [...[...inA].reverse().map((x) => x * 2 + 1), ...link.map((x) => x * 2), ...outB.map((x) => x * 2)];
   T(`Jog: right, then left ${gap} m later`, buildRoute(md, router(md), st, { label: 'x' }).maneuvers.filter((m) => m.type !== 'arrive'), (s) => s === 'turn right, turn left');
 }
+// Left or right from where the roads lie (2.13.9), not from which way ours bends: onto a freeway that bends 2° left while
+// the other way out goes off more to the left, the freeway is on the right. (Before: "Take the ramp on the left".)
+for (const [name, ourB, altB, want] of [['Onto the freeway bending slightly left, other road further left', 358, 330, 'ramp right'], ['Onto the freeway bending slightly right, other road further right', 2, 30, 'ramp left']]) {
+  const G = Graph(), inA = G.arm(0, 0, 180), ours = G.arm(0, 0, ourB, 600), alt = G.arm(0, 0, altB);
+  G.join([inA, ours, alt]);
+  const md = G.done(), fast = new Set(ours);
+  for (let s = 0; s < md.off.length - 1; s++) for (let e = md.off[s]; e < md.off[s + 1]; e++) if (fast.has(md.to[e] >> 1) && fast.has(s >> 1)) md.dur[e] = md.dist[e] / 30;
+  T(name, buildRoute(md, router(md), inOut(inA, ours), { label: 'x' }).maneuvers.filter((m) => m.type !== 'arrive'), want);
+}
 console.log(miss ? `${miss} junction(s) without the right instruction` : 'all junctions get the right instruction');

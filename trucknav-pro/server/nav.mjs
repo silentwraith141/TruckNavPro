@@ -182,20 +182,38 @@ export function buildRoute(md, router, states, dest) {
         && Math.hypot(p420[0] - ours420[0], p420[1] - ours420[1]) < 45;
       if (staysClose && !speedSplit) continue;
       const q0 = pointOnPts(pts, 45), q1 = pointOnPts(pts, 110);
-      alts.push({ angle: norm(bearing(q0[0], q0[1], q1[0], q1[1]) - bin), speed: edgeSpeed(e), sep: Math.max(Math.hypot(p250[0] - ours250[0], p250[1] - ours250[1]), Math.hypot(p420[0] - ours420[0], p420[1] - ours420[1])), speedSplit });
+      // which side of ours the other road lies on (2.13.9), where the two split: ours minus it, across the way they both
+      // go. The angles at 45..110 m can't tell when both ways run almost straight on (an exit leaving at 3 degrees, a ramp
+      // joining a freeway): left and right came out at random there.
+      let lat = 0, altLen = 0;
+      for (let k = 1; k < pts.length; k++) altLen += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+      const stub = altLen < 50; // a stub that ends right there (the map's road stops): no real way on
+      for (const D of [40, 80, 120]) {
+        if (D > altLen + 1) break;
+        const o = pointAlong(i, D), q = pointOnPts(pts, D), mx = (o[0] + q[0]) / 2 - xs[i], my = (o[1] + q[1]) / 2 - ys[i], ml = Math.hypot(mx, my);
+        if (ml < 1) continue;
+        lat += ((o[0] - q[0]) * -my + (o[1] - q[1]) * mx) / ml; // > 0: ours is on the right
+      }
+      alts.push({ stub, lat, angle: norm(bearing(q0[0], q0[1], q1[0], q1[1]) - bin), speed: edgeSpeed(e), sep: Math.max(Math.hypot(p250[0] - ours250[0], p250[1] - ours250[1]), Math.hypot(p420[0] - ours420[0], p420[1] - ours420[1])), speedSplit });
     }
     if (!alts.length) continue; // nothing else you could take: just follow the road
+    // a stub of road that stops after a few metres doesn't make a keep left / exit / ramp out of a road that runs on
+    // (2.13.9); a real turn is still said, the way it always was
+    if (Math.abs(delta) < 55) { const real = alts.filter((a) => !a.stub); if (!real.length) continue; alts.length = 0; alts.push(...real); }
     const ad = Math.abs(delta);
     const weAreStraightest = alts.every((a) => Math.abs(a.angle) > ad - 5);
     const vin = speed[i], vout = speed[Math.min(n - 1, i + 2)];
     const side = delta > 0 ? 'right' : 'left';
+    // left or right of another way out (2.13.9): from where the roads lie, unless they don't split apart at all
+    const sideOf = (a, fallback) => (a && Math.abs(a.lat) > 1.5 ? (a.lat > 0 ? 'right' : 'left') : fallback);
+    const closest = alts.reduce((b, a) => (Math.abs(a.angle - delta) < Math.abs(b.angle - delta) ? a : b));
     let type = null, mod = '', leaving = false;
     const fastAlt = alts.find((a) => a.speed >= 22);
-    if (ad <= 50 && vin >= 22 && fastAlt && vout < fastAlt.speed - 5) { type = 'exit'; mod = fastAlt.angle < delta ? 'right' : 'left'; } // leaving the freeway (freeway on our left = exit right)
+    if (ad <= 50 && vin >= 22 && fastAlt && vout < fastAlt.speed - 5) { type = 'exit'; mod = sideOf(fastAlt, fastAlt.angle < delta ? 'right' : 'left'); } // leaving the freeway (freeway on our left = exit right)
     else if (ad > 150) { type = 'uturn'; mod = side; }
     else if (ad >= 55) { type = 'turn'; mod = side; }
-    else if (weAreStraightest && vin < 20 && vout >= 22) { type = 'ramp'; mod = side; } // getting on the freeway
-    else if (weAreStraightest && vin >= 22 && vout < vin - 6 && alts.some((a) => a.speed >= 22)) { type = 'exit'; mod = side; } // freeway carries on, we leave it
+    else if (weAreStraightest && vin < 20 && vout >= 22) { type = 'ramp'; mod = sideOf(closest, side); } // getting on the freeway
+    else if (weAreStraightest && vin >= 22 && vout < vin - 6 && alts.some((a) => a.speed >= 22)) { type = 'exit'; mod = sideOf(alts.filter((a) => a.speed >= 22).reduce((b, a) => (Math.abs(a.angle - delta) < Math.abs(b.angle - delta) ? a : b)), side); } // freeway carries on, we leave it
     else if (weAreStraightest) {
       // staying on the main road. Only a true freeway split (both branches fast, clearly separating) is announced.
       const split = alts.find((a) => Math.abs(a.angle - delta) < 35 && a.speed >= 20 && vin >= 20 && a.sep > 60);
@@ -203,16 +221,16 @@ export function buildRoute(md, router, states, dest) {
       // (only where our own way bends too: staying straight past an exit ramp or a side road is not a fork)
       const fork = split || (ad >= 8 && alts.find((a) => Math.abs(Math.abs(a.angle) - ad) < 20 && Math.abs(a.angle - delta) >= 12 && a.sep > 60 && (vin < 20 || a.speed >= 20)));
       if (!fork) continue;
-      type = 'keep'; mod = fork.angle > delta ? 'left' : 'right';
+      type = 'keep'; mod = sideOf(fork, fork.angle > delta ? 'left' : 'right');
     } else {
       // we leave the straightest road at a shallow angle: exit, ramp, fork or slight turn
-      if (vin >= 22 && vout < vin - 4) { type = 'exit'; mod = side; }
-      else if (vin < 20 && vout >= 22) { type = 'ramp'; mod = side; }
+      if (vin >= 22 && vout < vin - 4) { type = 'exit'; mod = sideOf(closest, side); }
+      else if (vin < 20 && vout >= 22) { type = 'ramp'; mod = sideOf(closest, side); }
       else if (ad >= 30) { type = 'turn'; mod = 'slight ' + side; }
       else {
         const main = alts.reduce((b, a) => (Math.abs(a.angle) < Math.abs(b.angle) ? a : b));
         if (main.sep < 60) continue; // the two roads stay close together: no real fork
-        type = 'keep'; mod = main.angle > delta ? 'left' : 'right'; leaving = true; // we take the branch off the main road
+        type = 'keep'; mod = sideOf(main, main.angle > delta ? 'left' : 'right'); leaving = true; // we take the branch off the main road
       }
     }
     maneuvers.push({ i, d: cumD[i], type, mod, x: Math.round(xs[i]), y: Math.round(ys[i]), angle: Math.round(delta), ...(leaving ? { leave: true } : {}) });
