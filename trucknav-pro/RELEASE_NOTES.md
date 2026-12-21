@@ -8,15 +8,21 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.14.1
+Run Update: it redraws your maps' road surfaces (about 10 minutes per game, from the map you already have).
+- **Simple roads flow into junctions.** Where a road meets a junction's lanes, it now ends rounded right where the
+  lanes take over, instead of a knob of road sticking out past them.
+- **Detailed roads (beta) tidied up.** Junction lanes that lead nowhere no longer leave stubs or blocks sticking out of
+  the road, and small spikes on the road edges are rounded off.
+
 ## New in 2.14.0
 Run Update with the game closed, so the new GPS plugin is installed. Update also redraws your maps' road surfaces
 (about 10 minutes per game, from the map you already have: no game files or full rebuild needed).
 - **Simple roads, like the game's own map (new default).** Up close, roads are now plain smooth asphalt with no lanes or
-  lane lines: junction lanes that lead nowhere are left out, small gaps where road pieces meet are closed, a road
-  flows into a junction's lanes without a knob or a step, and bridges blend into the road. The detailed view (every lane, lane lines and the real road shapes) is still there as
+  lane lines: junction lanes that lead nowhere are left out, small gaps where road pieces meet are closed, and bridges
+  blend into the road. The detailed view (every lane, lane lines and the real road shapes) is still there as
   **Detailed roads (beta)** in Settings > Appearance, off by default: there are still issues at some junctions that are
-  being worked on, but you're free to try it. It's tidier too: junction lanes that lead nowhere no longer leave stubs or
-  blocks sticking out, and small spikes on the road edges are rounded off.
+  being worked on, but you're free to try it.
 - **Search in Settings.** Type what you want in plain words, like "turn off lane lines", "use kilometres" or "make the
   voice quieter", and the matching settings from every page show up, choices in their drop-down menus too. Tap one to
   go straight to it.

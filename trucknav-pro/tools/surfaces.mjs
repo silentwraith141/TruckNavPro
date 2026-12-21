@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 6; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.0): lane stubs that lead nowhere left out (rule 12), spikes rounded off more
+export const SURFACE_VERSION = 6; // 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.1): lane stubs that lead nowhere left out (rule 12), spikes rounded off more
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
 const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.6, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
@@ -219,7 +219,7 @@ function smoothOutline(paths) {
   return o;
 }
 
-// rule 12 (2.14.0, map surfaces 6): a junction lane shorter than 35 m that leads nowhere (into a side road or driveway
+// rule 12 (2.14.1, map surfaces 6): a junction lane shorter than 35 m that leads nowhere (into a side road or driveway
 // the map doesn't have) is left out: it made a stub or a block sticking out of the road
 function dropStubs(pieces) {
   for (let pass = 0; pass < 3; pass++) {
