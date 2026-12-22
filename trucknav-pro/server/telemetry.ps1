@@ -32,7 +32,7 @@ function Read-Str([int]$off) {
 }
 
 # ---- in-game GPS route (rignav_gps.dll)
-$script:rnMap = $null; $script:rnSeq = -1; $script:rnSt = -1; $script:rnNext = [DateTime]::MinValue; $script:rnAdv = ''
+$script:rnMap = $null; $script:rnSeq = -1; $script:rnSt = -1; $script:rnNext = [DateTime]::MinValue; $script:rnAdv = ''; $script:rnMon = 'null'
 $RN_HDR = 128; $RN_ITEM = 24; $RN_MAX = 16000
 function Poll-Route {
   if ($script:rnMap -eq $null) {
@@ -54,6 +54,9 @@ function Poll-Route {
       $script:rnAdv = $adv
       Out-Line ('{"gnext":' + $(if ($adv) { '[' + $adv + ']' } else { 'null' }) + '}')
     }
+    # 2.19.0: the bank balance, when the plugin finds it in the game
+    $mon = if ([BitConverter]::ToUInt32($h, 124) -eq 1) { [BitConverter]::ToInt64($h, 116).ToString([Globalization.CultureInfo]::InvariantCulture) } else { 'null' }
+    if ($mon -ne $script:rnMon) { $script:rnMon = $mon; Out-Line ('{"gmoney":' + $mon + '}') }
     if ($seq % 2 -eq 1) { return }   # plugin is writing right now
     $n = [BitConverter]::ToUInt32($h, 12); $st = [BitConverter]::ToUInt32($h, 16)
     if ($seq -eq $script:rnSeq -and $st -eq $script:rnSt) { return }

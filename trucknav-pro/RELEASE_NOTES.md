@@ -17,7 +17,13 @@ maps once, from the game files you already unpacked: allow about half an hour fo
   the log and the map around you as one file on your PC. Nothing is sent anywhere. Find them under Settings → Features → Saved
   reports, drives and logs. You can put it on a wheel or button box button, or turn it off.
 - **The "Next stop" bar no longer covers your speed** on an iPad: the speed and the warnings move up above it.
-- **Company:** every second delivery, fine, toll and ferry was missed. They all count now.
+- **Company: your hired drivers count now.** What they earn and what they cost you (wages, fuel, upkeep) is in the totals, with
+  their trips in the latest payments and a summary on the company screen. It's read from your saves, so it updates every time the
+  game saves.
+- **Company: your real bank balance, with nothing to set up.** The app reads the game's saves as they are now, also from Steam
+  Cloud profiles, and shows the balance live from the running game when the updated GPS plugin finds it. Repairs, purchases and
+  anything that happened while TruckNav Pro was closed show up after the next save.
+- **Company: fixed.** Every second delivery, fine, toll and ferry was missed, and fuel showed the litres instead of the price.
 - **Checked against real drives.** Before each release, saved drives are played through the app and compared with the last good result.
 
 ## New in 2.18.3

@@ -181,6 +181,7 @@ const teleState = { warned: false, revLogged: false };
 function onTeleLine(r, st = teleState) {
         if (r.groute) { onGameRoute(r.groute); return true; }
         if ('gnext' in r) { onAdvisor(r.gnext); return true; }
+        if ('gmoney' in r) { finance.onLive(tele.game, r.gmoney); return true; }
         applyRaw(r);
         finance.onRaw(tele.game, r);
         if (logReady) logbook.onRaw(tele.game, r);
@@ -1035,12 +1036,6 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => clients.delete(res));
       return;
     }
-    if (p === '/api/money/readable' && req.method === 'POST') { // turn on readable saves so the bank balance comes from the game
-      const b = await readBody(req); const g = b.game || tele.game || 'ats';
-      if (tele.connected && tele.sdk) return json(res, 409, { error: 'Close the game first (it rewrites its settings when it exits), then tap this again.' });
-      if (process.platform !== 'win32') return json(res, 400, { error: 'This only works on the gaming PC.' });
-      const r = finance.makeSavesReadable(g); return json(res, r.ok ? 200 : 400, r);
-    }
     if (p === '/api/money/balance' && req.method === 'POST') { const b = await readBody(req); finance.setBalance(tele.game, b.balance); broadcastState(); return json(res, 200, { ok: true }); }
     if (p === '/api/search') return json(res, 200, search(url.searchParams.get('q') || ''));
     if (p === '/api/route' && req.method === 'POST') {
@@ -1217,7 +1212,8 @@ const media = createMedia({ here: HERE, sim: SIM, log });
 const controls = createControls({ home: STORE_HOME, here: HERE, sim: SIM, log,
   onAction: (action) => { for (const c of clients) send(c, 'ctl', { action }); },
   onMusic: (cmd) => media.command(cmd) });
-const finance = createFinance({ home: REPLAY ? opt('home', TEST_HOME) : STORE_HOME, /* a played-back drive isn't money earned */ log, sim: SIM });
+const cityOf = (t) => { const m = tele.game && maps[tele.game]; const c = m && m.md.places.cities.find((q) => q.t === t); return c ? c.n : t.replace(/_/g, ' ').replace(/\b\w/g, (q) => q.toUpperCase()); };
+const finance = createFinance({ home: REPLAY ? opt('home', TEST_HOME) : STORE_HOME, /* a played-back drive isn't money earned */ log, sim: SIM, place: cityOf });
 const sleepAny = createSleepAnywhere({ home: STORE_HOME, here: HERE, log });
 media.changed = () => broadcastState();
 

@@ -639,3 +639,6 @@ body.cp-dash #cp-log:is(.h-s, .h-xs, .h-xxs) { padding: 12px 16px; gap: 6px; } b
 /* ---------- report a problem ---------- */
 #reported { position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%); z-index: 60; padding: 14px 16px; width: min(560px, calc(100% - 24px)); border-radius: 18px; }
 #reported b { display: block; font-size: 17px; } #reported small { color: var(--muted); font-size: 14px; } #reported .rp-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } #reported .btn { flex: 1 1 auto; min-height: 48px; }
+/* hired drivers (2.19.0) */
+#cp-money .cm-crew .cm-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); } #cp-money .cm-crew h4 { margin-top: 0; }
+@media (orientation: portrait), (max-width: 760px) { #cp-money .cm-crew .cm-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

@@ -900,5 +900,20 @@
  "No lights": "Sem faróis",
  "Driving tired": "Dirigir cansado",
  "Skipped the weigh station": "Balança ignorada",
- "Skipped the inspection": "Inspeção ignorada"
+ "Skipped the inspection": "Inspeção ignorada",
+ "Hired drivers, last 7 days": "Motoristas contratados, últimos 7 dias",
+ "Drivers": "Motoristas",
+ "Trips": "Viagens",
+ "Earned": "Ganho",
+ "Cost": "Custo",
+ "Left over": "Sobra",
+ "Hired driver": "Motorista contratado",
+ "Hired drivers: wages, fuel, upkeep": "Motoristas: salários, combustível, manutenção",
+ "Repairs, purchases and other": "Reparos, compras e outros",
+ "Other": "Outros",
+ "Since your last save": "Desde o último save",
+ "drivers, repairs or purchases": "motoristas, reparos ou compras",
+ "Live from the game.": "Ao vivo do jogo.",
+ "Your last save could not be read. Save once more in the game, or type the balance in below.": "Não foi possível ler o último save. Salve de novo no jogo ou digite o saldo abaixo.",
+ "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.": "Nenhum save encontrado. Salve no jogo (F6 é o salvamento rápido) ou digite o saldo abaixo."
 }

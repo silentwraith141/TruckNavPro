@@ -900,5 +900,20 @@
  "No lights": "Sin luces",
  "Driving tired": "Conducir cansado",
  "Skipped the weigh station": "Báscula omitida",
- "Skipped the inspection": "Inspección omitida"
+ "Skipped the inspection": "Inspección omitida",
+ "Hired drivers, last 7 days": "Conductores contratados, últimos 7 días",
+ "Drivers": "Conductores",
+ "Trips": "Viajes",
+ "Earned": "Ganado",
+ "Cost": "Coste",
+ "Left over": "Queda",
+ "Hired driver": "Conductor contratado",
+ "Hired drivers: wages, fuel, upkeep": "Conductores: sueldos, combustible, mantenimiento",
+ "Repairs, purchases and other": "Reparaciones, compras y otros",
+ "Other": "Otros",
+ "Since your last save": "Desde tu última partida guardada",
+ "drivers, repairs or purchases": "conductores, reparaciones o compras",
+ "Live from the game.": "En directo desde el juego.",
+ "Your last save could not be read. Save once more in the game, or type the balance in below.": "No se pudo leer tu última partida. Guarda otra vez en el juego o escribe el saldo abajo.",
+ "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.": "Aún no se ha encontrado ninguna partida. Guarda en el juego (F6 es guardado rápido) o escribe el saldo abajo."
 }

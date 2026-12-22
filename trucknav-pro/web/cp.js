@@ -344,21 +344,18 @@
       <div class="cm-chart">${bars}</div>
       <div class="cm-stats"><div><small>Deliveries</small><b>${w.deliveries}</b></div><div><small>Expenses</small><b class="neg">${fmt(-w.expenses)}</b></div><div><small>Net</small><b class="${w.net >= 0 ? 'pos' : 'neg'}">${fmt(w.net)}</b></div></div>`;
     if (full) {
-      const kinds = { fuel: 'Fuel', toll: 'Tolls', fined: 'Fines', ferry: 'Ferries', train: 'Trains', cancelled: 'Cancelled jobs' };
+      const kinds = { fuel: 'Fuel', toll: 'Tolls', fined: 'Fines', ferry: 'Ferries', train: 'Trains', cancelled: 'Cancelled jobs', crew: 'Hired drivers: wages, fuel, upkeep', other: 'Repairs, purchases and other' };
       const exp = Object.entries(w.byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="cm-row"><span>${kinds[k] || k}</span><b class="neg">${fmt(-v)}</b></div>`).join('') || '<div class="cm-row"><span>No expenses yet</span></div>';
       const recent = m.recent.map((e) => `<div class="cm-row"><span>${esc(e.label)}${e.n ? ` <small>${esc(e.n)}</small>` : ''}</span><b class="${e.a >= 0 ? 'pos' : 'neg'}">${e.a >= 0 ? '+' : ''}${fmt(e.a)}</b></div>`).join('') || '<div class="cm-row"><span>Payments show up here as they happen.</span></div>';
-      const srcText = { save: 'From your last game save, plus payments since then.', manual: 'Set by you, then kept up to date from every payment the game reports.', sample: 'Sample numbers in the test version.' }[m.src] || 'Not known yet: the game doesn\'t report the bank balance, so type it in once below.';
-      const tip = m.src !== 'save' && m.saveNote === 'encrypted' ? `<div class="cm-tip"><p>Your saves are encrypted, so the bank balance can't be read from them. Turn on readable saves (with the game closed), then save once in the game: after that it updates within 10 seconds of every save (F6 = quick save).</p><button class="btn primary cm-readable">Make saves readable</button></div>` : '';
-      h += `<div class="cm-cols"><div><h4>Expenses, last 7 days</h4>${exp}</div><div><h4>Latest payments</h4>${recent}</div></div>
-        <div class="cm-bal-src"><small>${srcText}</small>${tip}
-        ${m.src === 'save' || m.sample ? '' : `<form class="cm-form"><input type="number" inputmode="numeric" placeholder="Bank balance, e.g. 15796" value="${m.src === 'manual' ? Math.round(m.balance) : ''}"><button class="btn primary">Save</button></form>`}</div>`;
+      const srcText = { live: 'Live from the game.', save: 'From your last game save, plus payments since then.', manual: 'Set by you, then kept up to date from every payment the game reports.', sample: 'Sample numbers in the test version.' }[m.src] || (m.saveNote === 'unreadable' ? 'Your last save could not be read. Save once more in the game, or type the balance in below.' : 'No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.');
+      const c = m.crew, crew = m.hired ? `<div class="cm-crew"><h4>Hired drivers, last 7 days</h4><div class="cm-stats"><div><small>Drivers</small><b>${m.hired}</b></div><div><small>Trips</small><b>${c.trips}</b></div><div><small>Earned</small><b class="pos">${fmt(c.income)}</b></div><div><small>Cost</small><b class="neg">${fmt(-c.costs)}</b></div><div><small>Left over</small><b class="${c.net >= 0 ? 'pos' : 'neg'}">${fmt(c.net)}</b></div></div></div>` : '';
+      const pend = m.pending ? `<div class="cm-row"><span>Since your last save <small>drivers, repairs or purchases</small></span><b class="${m.pending >= 0 ? 'pos' : 'neg'}">${m.pending >= 0 ? '+' : ''}${fmt(m.pending)}</b></div>` : '';
+      h += `${crew}<div class="cm-cols"><div><h4>Expenses, last 7 days</h4>${exp}</div><div><h4>Latest payments</h4>${pend}${recent}</div></div>
+        <div class="cm-bal-src"><small>${srcText}</small>
+        ${m.src === 'live' || m.src === 'save' || m.sample ? '' : `<form class="cm-form"><input type="number" inputmode="numeric" placeholder="Bank balance, e.g. 15796" value="${m.src === 'manual' ? Math.round(m.balance) : ''}"><button class="btn primary">Save</button></form>`}</div>`;
     }
     box.innerHTML = h;
     const sb = box.querySelector('.cm-setbal'); if (sb) sb.onclick = (e) => { e.stopPropagation(); go('money'); setTimeout(() => { const i = $('cp-money').querySelector('input'); if (i) i.focus(); }, 50); };
-    const rd = box.querySelector('.cm-readable');
-    if (rd) rd.onclick = (e) => { e.stopPropagation(); rd.disabled = true;
-      fetch('/api/money/readable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json())
-        .then((r) => { toast(r.ok ? 'Readable saves are on. Start the game and save once.' : r.error, 6000); rd.disabled = false; }).catch(() => { rd.disabled = false; }); };
     const f = box.querySelector('.cm-form');
     if (f) f.onsubmit = (e) => { e.preventDefault(); const v = f.querySelector('input').value.trim(); post('/api/money/balance', { balance: v === '' ? null : Number(v) }); f.querySelector('input').blur(); moneyKey = ''; };
   }

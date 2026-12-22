@@ -27,6 +27,7 @@ const tests = [
   ['drylandtest.mjs', 'Land under towns, water kept round bridges'],
   ['i18ntest.mjs', 'Every settings text can be translated, in every language'],
   ['zoomouttest.mjs', 'The zoomed-out map has its roads and its state lines'],
+  ['moneytest.mjs', 'The company\'s money: saves, hired drivers, fuel, the live balance'],
   ['logbooktest.mjs', 'The log book\'s duties and remarks, and the problem report'],
   ['pickuptest.mjs', 'Directions stay until the pickup, and the road has no holes there'],
 ];
