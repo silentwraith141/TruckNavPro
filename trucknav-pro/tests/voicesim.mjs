@@ -14,7 +14,7 @@ const ctx = { console, Math, Date: { now: () => 1.7e12 + ctx.__now }, Map, Set, 
   S: { spoken: new Map(), t: { speed: 10, distScale: 20 }, nav: null, route: null }, SET: {}, P: () => ({ voiceNav: true, turnNav: true }),
   voiceReady: true, speaksHere: () => true, pickVoice: () => null, splitScripts: (t) => [[t, null]], foreignVoice: () => null, voiceLang: () => 'en', imperial: () => true, lanesNow: () => '',
   speechSynthesis: { speak: (u) => said.push(`${(ctx.__now / 1000).toFixed(0).padStart(4)}s  ${u.text}`), cancel() {} },
-  SpeechSynthesisUtterance: function (t) { this.text = t; }, window: { speechSynthesis: {} } };
+  watchVoice() {}, SpeechSynthesisUtterance: function (t) { this.text = t; }, window: { speechSynthesis: {} } };
 vm.createContext(ctx); vm.runInContext(code + '\nthis.voiceTick = voiceTick; this.holdTurn = holdTurn;', ctx);
 // a straight route along x; maneuvers at distances d. Drive it with a speed profile (m/s by distance), 4 updates a second.
 function drive(maneuvers, speedAt, opts = {}) {
