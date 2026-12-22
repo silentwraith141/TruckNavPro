@@ -27,7 +27,9 @@ const tests = [
   ['drylandtest.mjs', 'Land under towns, water kept round bridges'],
   ['i18ntest.mjs', 'Every settings text can be translated, in every language'],
 ];
+const bad = [];
 for (const [f, what] of tests) {
   console.log(`\n=== ${what} (${f})`);
-  try { process.stdout.write(execFileSync('node', [dir + f], { encoding: 'utf8' })); } catch (e) { console.log('ERROR', e.stdout || '', e.message); }
+  try { const out = execFileSync('node', [dir + f], { encoding: 'utf8' }); process.stdout.write(out); if (/^\s*(FAIL|not ok)\b/m.test(out)) bad.push(f); } catch (e) { bad.push(f); console.log('ERROR', e.stdout || '', e.message); }
 }
+if (bad.length) { console.log(`\nFAILED: ${bad.join(', ')}`); process.exitCode = 1; } // so a release with a failing test isn't published (2.18.1)

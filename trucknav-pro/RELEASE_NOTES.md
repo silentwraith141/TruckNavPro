@@ -5,8 +5,12 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 2. Run **TruckNav Pro Setup.bat** and click **Install**. It installs the tools it needs, unpacks your game map and adds the game plugins.
 3. On your iPad, open Safari, go to the address Setup shows, and tap **Start Navigation**.
 
-Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
-once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
+Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
+maps once, from the game files you already unpacked: allow about half an hour for each game.
+
+## New in 2.18.1
+- **"Update available" works again.** The app looked for new versions at an address that doesn't exist, so it never told you
+  about one. From this version on it checks the right place. (Older versions can't: download this one by hand, once.)
 
 ## New in 2.18.0
 Run Update. It rebuilds both maps once from the game files you already unpacked: allow about half an hour for each game.

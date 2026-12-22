@@ -1,0 +1,40 @@
+# Publishes a release by itself: when a commit on main brings a new number in trucknav-pro/version.json, the tests run,
+# and if they pass that version gets its tag (v2.18.1) and its release, with the text from RELEASE_NOTES.md.
+# A version that has its release already is left alone.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: ['trucknav-pro/version.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Is this version new?
+        id: v
+        run: |
+          V=$(node -p "require('./trucknav-pro/version.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" > /dev/null 2>&1; then echo "v$V is published already"; echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+          echo "last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')" >> "$GITHUB_OUTPUT"
+      - name: Tests
+        if: steps.v.outputs.new == 'yes'
+        working-directory: trucknav-pro
+        run: node tests/run-all.mjs
+      - name: Publish
+        if: steps.v.outputs.new == 'yes'
+        run: |
+          node .github/release-notes.mjs "${{ steps.v.outputs.version }}" ${{ steps.v.outputs.last }} > /tmp/notes.md
+          gh release create "v${{ steps.v.outputs.version }}" --target "$GITHUB_SHA" --title "TruckNav Pro ${{ steps.v.outputs.version }}" --notes-file /tmp/notes.md --latest

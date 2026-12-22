@@ -34,7 +34,7 @@ const VERSION_INFO = (() => { try { return JSON.parse(fs.readFileSync(path.join(
 const APP_VERSION = VERSION_INFO.version || '?';
 // your own copy (2.13.8): personal/edition.json marks it, never published (see .gitignore)
 const EDITION = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, '..', 'personal', 'edition.json'), 'utf8')).edition || ''; } catch { return ''; } })();
-const UPDATE_REPO = VERSION_INFO.repo || 'silentwraith141/trucknav-pro'; // where new versions are published (GitHub Releases)
+const UPDATE_REPO = VERSION_INFO.repo || 'silentwraith141/TruckNavPro'; // where new versions are published (GitHub Releases)
 
 // ---- "Update available": asks GitHub for the newest release, at most every 6 hours, only while the app asks for it
 const newerThan = (a, b) => { const pa = String(a).replace(/^v/, '').split('.').map(Number), pb = String(b).replace(/^v/, '').split('.').map(Number); for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); } return false; };
