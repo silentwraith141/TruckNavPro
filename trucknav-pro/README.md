@@ -172,13 +172,11 @@ Your layout is remembered.
 
 **Company** shows your bank balance, money earned in the last 7 in-game days with a day-by-day chart, deliveries, expenses and net.
 Tap it (or the bank button in the dock) for the full view with fuel, tolls, fines and ferries, and your latest payments.
-Three sources are put together:
+Two sources are put together:
 - **Your own payments** as they happen: jobs, fuel, tolls, fines, ferries.
 - **Your saves**, checked every 10 seconds: the real balance, and every **hired driver's** trips with what they earned and cost
   (wages, fuel, upkeep). Whatever nothing else explains, like repairs or a new truck, is listed as **Repairs, purchases and
   other**. Any save works, also from Steam Cloud profiles: autosaves, or press F6 for a quick save. The app only reads them.
-- **The running game**: with the GPS plugin installed the balance is live. When a driver comes back it changes at once, and the
-  next save tells which driver it was.
 If no save is found, type the balance in once on the company screen; it's then kept up to date from your payments.
 
 ### Log Book

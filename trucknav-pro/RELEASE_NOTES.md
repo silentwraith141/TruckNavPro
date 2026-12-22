@@ -21,7 +21,7 @@ maps once, from the game files you already unpacked: allow about half an hour fo
   their trips in the latest payments and a summary on the company screen. It's read from your saves, so it updates every time the
   game saves.
 - **Company: your real bank balance, with nothing to set up.** The app reads the game's saves as they are now, also from Steam
-  Cloud profiles, and shows the balance live from the running game when the updated GPS plugin finds it. Repairs, purchases and
+  Cloud profiles, and adds your own payments in between as they happen. Repairs, purchases and
   anything that happened while TruckNav Pro was closed show up after the next save.
 - **Company: fixed.** Every second delivery, fine, toll and ferry was missed, and fuel showed the litres instead of the price.
 - **Checked against real drives.** Before each release, saved drives are played through the app and compared with the last good result.
