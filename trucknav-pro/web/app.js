@@ -10,7 +10,7 @@ document.querySelectorAll('.ic-slot[data-icon]').forEach((el) => (el.innerHTML =
 const DEFAULT_PROFILE = {
   truckPaint: '#b3121b', themeColor: '#0ea674', textTheme: 'dark', routeColor: '#0ea674', roadColor: '#515151', backgroundColor: '#1a1a1a', landColor: '#232323',
   arrowColor: '#0ea674', markerShape: 'truck', discColor: '#1f1f1f', discEnabled: true, rimColor: '#ffffff', outerRimEnabled: true, glowColor: '#0ea674', glowEnabled: false,
-  natureLayer: true, laneDetail: true, detailedRoads: false, trafficIcons: true, mapStyle: 'auto',
+  natureLayer: true, laneDetail: true, detailedRoads: true, trafficIcons: true, mapStyle: 'auto',
   units: 'imperial', turnNav: true, voiceNav: true, voiceName: '', fontFamily: 'Jakarta', routeMode: 'best',
 };
 const DEFAULTS = {
@@ -20,11 +20,17 @@ const DEFAULTS = {
   hudSize: 48, markerSize: 40, tripFont: 18, uiScale: 100, labelScale: 0, routeTime: 'real', drivingHud: true, northUp: false, layout: 'auto',
   // Features (Settings → Features): every one can be switched off
   hitchAssist: true, parkAssist: true, yardZoom: true, spotZoom: true, exitNumbers: true, learnEta: true, trueWidths: true, smoothRoads: true, bridges: true, laneRoute: true, turnHold: true, hookWait: true, yardRoutes: true, laneVoice: true, roadDir: true, laneNow: true, roundabouts: true, defZoom: 0, assistOnReverse: true, junctionSurfaces: true, roadSurfaces: true, fuelPlan: true, sleepPlan: true, weighAlerts: true, speedWarn: true, speedOver: 5, speedChime: false,
-  keepAwake: true, updateCheck: true, updateDismissed: '', reportBtn: true, hwControls: true, lang: '',
+  keepAwake: true, updateCheck: true, updateDismissed: '', detailedOn: true, reportBtn: true, hwControls: true, lang: '',
 };
 let SET = load();
 function load() {
-  try { const s = JSON.parse(localStorage.getItem('tnp.settings') || 'null'); if (s && s.profiles) return deepMerge(structuredClone(DEFAULTS), s); } catch {}
+  try { const s = JSON.parse(localStorage.getItem('tnp.settings') || 'null'); if (s && s.profiles) {
+    const r = deepMerge(structuredClone(DEFAULTS), s);
+    // 2.20.1: detailed roads are on from now on. Every setting is saved as it was, so "off" says nothing about a choice:
+    // turned on once, and after that it stays as you set it
+    if (!s.detailedOn) for (const p of Object.values(r.profiles)) p.detailedRoads = true;
+    return r;
+  } } catch {}
   return structuredClone(DEFAULTS);
 }
 function deepMerge(a, b) { for (const k in b) { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) a[k] = deepMerge(a[k] || {}, b[k]); else a[k] = b[k]; } return a; }
@@ -384,7 +390,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.20.0';
+const PAGE_VER = '2.20.1';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -575,7 +581,7 @@ function updateDrive() {
   $('h-in').innerHTML = icon('plus', 22); $('h-out').innerHTML = icon('minus', 22);
   $('recenter').classList.toggle('hidden', (S.follow && !S.overview) || S.tab !== 'drive');
   $('zoom-auto').classList.toggle('hidden', S.zoomHold == null || !S.follow || S.overview || S.tab !== 'drive');
-  renderWarnings();
+  renderWarnings(); if (window.Extras) Extras.updateCard();
 }
 
 function warnings() {
@@ -822,7 +828,7 @@ function renderSettings(target = null) {
       ${row('3D map', 'Tilted view while driving', tog('view3d', 's'))}
       ${row('Background', 'Outside towns (My colors)', color('backgroundColor'))}${row('Land', 'Towns and areas', color('landColor'))}${row('Roads', '', color('roadColor'))}${row('Route', '', color('routeColor'))}
       ${row('Water & terrain', 'Real-world water, parks, forests and desert', tog('natureLayer'))}
-      ${row('Detailed roads (beta)', 'Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on, but you are free to try it. Off: simple, smooth roads like the game\'s own map', tog('detailedRoads'))}
+      ${row('Detailed roads (beta)', 'Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on. Off: simple, smooth roads like the game\'s own map', tog('detailedRoads'))}
       ${row('Route in your lane', 'Up close, the route and the turn point sit in the lane to be in, like the turn lane at junctions', tog('laneRoute', 's'))}
       ${row('Traffic lights & stop signs', 'At intersections', tog('trafficIcons'))}
       ${row('Your truck', 'Paint color of the Kenworth in parking and hitch assist', color('truckPaint'))}
@@ -897,7 +903,7 @@ function renderSettings(target = null) {
       <div class="set-row"><div class="tx"><small>For full screen on an iPad: in Safari tap Share → Add to Home Screen, then open TruckNav Pro from its icon.</small></div></div></div></div>
       <div class="set-sec"><h3>Updates & help</h3><div class="set-group">
       ${row('Tell me about updates', updSub, tog('updateCheck', 's'))}
-      ${u && u.newer ? row('Get the update', 'Download the new zip, run TruckNav Pro Setup from it and click Update', `<a class="btn primary" href="${esc(u.url || '#')}" target="_blank" rel="noopener">${icon('download', 16)}Open</a>`) : ''}
+      ${u && u.newer ? row('Get the update', 'Download the new zip, run TruckNav Pro Setup from it and click Update', `<button class="btn primary" id="upd-get">${icon('download', 16)}Download</button>`) : ''}
       ${row('Check now', '', `<button class="btn" id="upd-now">${icon('refresh-cw', 16)}Check</button>`)}
       ${row('Running version', (S.ver || S.serverVer) && (S.ver || S.serverVer) !== PAGE_VER ? 'The page and the server differ: close TruckNav Pro and start it again' : 'The app on this screen and the TruckNav Pro server on your PC', `<b>${esc(window.t('App {v}', { v: PAGE_VER }))} · ${esc(window.t('Server {v}', { v: S.ver || S.serverVer || '?' }))}</b>`)}
       ${row('Report button on the map', 'One tap saves the last 2 minutes of your drive, a picture and the log on your PC, to send with a problem', tog('reportBtn', 's'))}
@@ -994,6 +1000,7 @@ function renderSettings(target = null) {
   }));
   if (setView === 'general' && !S.pcLoading) { S.pcLoading = true; fetch('/api/pc').then((r) => r.json()).then((j) => { const first = !S.pc; S.pc = j; if (first && setView === 'general') renderSettings(); }).catch(() => {}).finally(() => { setTimeout(() => (S.pcLoading = false), 3000); }); }
   const ra = $('reset-all'); if (ra) ra.onclick = () => { SET = structuredClone(DEFAULTS); save(); renderSettings(); };
+  const ug = $('upd-get'); if (ug) ug.onclick = () => Extras.getUpdate('zip');
   const vt = $('voice-test'); if (vt) vt.onclick = () => { voiceReady = true; say(`In half a mile, take the exit on the right`, true, true); };
 }
 

@@ -977,6 +977,11 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/api/ping') return json(res, 200, { app: 'TruckNav Pro', version: APP_VERSION, edition: EDITION, pid: process.pid });
     if (p === '/api/update') return json(res, 200, await checkUpdate(url.searchParams.get('force') === '1'));
+    if (p === '/api/update/open' && req.method === 'POST') { // the download, asked for on an iPad: in the PC's browser
+      const z = updateCache && updateCache.v && updateCache.v.zip; if (!z || !z.startsWith(`https://github.com/${UPDATE_REPO}/`)) return json(res, 404, { error: 'no update' });
+      if (process.platform !== 'win32' || SIM) return json(res, 501, { error: 'not on this system' });
+      spawn('explorer.exe', [z], { detached: true, stdio: 'ignore' }).unref(); log('update: the download was opened on this PC'); return json(res, 200, { ok: true });
+    }
     if (p === '/api/port') { // a ferry icon on the map: where the boats go, what they cost, how long they take
       const m = getMap(url.searchParams.get('game') || tele.game), port = m && m.md.portNear(+url.searchParams.get('x'), +url.searchParams.get('y'));
       return json(res, 200, port || { to: [] });

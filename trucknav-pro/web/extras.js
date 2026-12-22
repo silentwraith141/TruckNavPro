@@ -96,10 +96,28 @@
   async function checkUpdate(force) {
     if (!SET.updateCheck && !force) { upd = null; return null; }
     try { const r = await fetch('/api/update' + (force ? '?force=1' : '')); upd = await r.json(); } catch { upd = null; }
-    if (upd && upd.newer && SET.updateDismissed !== upd.latest && !force && window.toast) toast(tr_('TruckNav Pro {v} is out · see Settings → Features', { v: upd.latest }), 7000);
-    return upd;
+    updateCard(); return upd;
   }
-  setTimeout(() => checkUpdate(false), 4000);
+  setTimeout(() => checkUpdate(false), 4000); setInterval(() => checkUpdate(false), 3600e3);
+  // A card with the download right on it (2.20.1), while you stand still: it doesn't cover the map as you drive
+  const onPC = /Windows/.test(navigator.userAgent), $u = (id) => document.getElementById(id);
+  function updateCard() {
+    const box = $u('updcard'); if (!box) return;
+    const show = !!(upd && upd.newer && SET.updateCheck && SET.updateDismissed !== upd.latest && S.started && S.tab === 'drive' && !(S.t && Math.abs(S.t.speed || 0) > 1));
+    box.classList.toggle('hidden', !show); if (!show || box.dataset.v === upd.latest) return;
+    box.dataset.v = upd.latest;
+    box.innerHTML = `<b data-noi18n>${esc(tr_('TruckNav Pro {v} is out', { v: upd.latest }))}</b><small data-noi18n>${esc(tr_('You have {v}. Download it, extract it, run TruckNav Pro Setup from it and click Update.', { v: upd.current }))}</small>
+      <div class="pin-btns"><button class="btn primary" id="uc-zip">${icon('download', 16)}<span data-noi18n>${esc(onPC ? tr_('Download') : tr_('Download on your PC'))}</span></button><button class="btn" id="uc-new" data-noi18n>${esc(tr_("What's new"))}</button><button class="btn ghost" id="uc-x" data-noi18n>${esc(tr_('Later'))}</button></div>`;
+    $u('uc-zip').onclick = () => getUpdate('zip'); $u('uc-new').onclick = () => { if (upd.url) window.open(upd.url, '_blank', 'noopener'); };
+    $u('uc-x').onclick = () => { SET.updateDismissed = upd.latest; save(); updateCard(); };
+  }
+  // on the PC the zip downloads here; an iPad has no use for it, so there it's opened on the PC
+  async function getUpdate() {
+    if (!upd || !upd.zip) return;
+    if (onPC) { window.open(upd.zip, '_blank', 'noopener'); toast(tr_('Downloading. It lands in your Downloads folder.'), 5000); return; }
+    let ok = false; try { ok = (await fetch('/api/update/open', { method: 'POST' })).ok; } catch { /* below */ }
+    toast(ok ? tr_('The download is open on your PC') : tr_('Could not open it on your PC. Get it from the GitHub page.'), 5000);
+  }
 
   // ---------------------------------------------------------------- diagnostics
   async function diagnostics() {
@@ -165,5 +183,5 @@
     box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; send({ name: j.name, what: b.dataset.w }).catch(() => {}); clearTimeout(repT); hide(); toast(tr_('Thanks, added to the report')); };
   }
 
-  window.Extras = { report, plannerWarnings, speedCheck, awakeSync, checkUpdate, diagnostics, savedFiles, get update() { return upd; } };
+  window.Extras = { updateCard, getUpdate, report, plannerWarnings, speedCheck, awakeSync, checkUpdate, diagnostics, savedFiles, get update() { return upd; } };
 })();

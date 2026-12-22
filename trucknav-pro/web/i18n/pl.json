@@ -848,7 +848,7 @@
  "Take the ferry": "Wjedź na prom",
  "Take the ferry to {x}": "Wjedź na prom do {x}",
  "Detailed roads (beta)": "Szczegółowe drogi (beta)",
- "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on, but you are free to try it. Off: simple, smooth roads like the game's own map": "Każdy pas, linie pasów i prawdziwe kształty dróg po przybliżeniu. Na niektórych skrzyżowaniach wciąż są problemy, nad którymi trwają prace, ale możesz to wypróbować. Wył.: proste, gładkie drogi jak na mapie w grze",
+ "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on. Off: simple, smooth roads like the game's own map": "Każdy pas, linie pasów i prawdziwe kształty dróg po przybliżeniu. Na niektórych skrzyżowaniach wciąż są problemy, nad którymi trwają prace. Wył.: proste, gładkie drogi jak na mapie w grze",
  "Results": "Wyniki",
  "Search settings, like \"turn off lane lines\"": "Szukaj w ustawieniach, np. „linie pasów”",
  "No setting matches that. Try other words, like \"voice\", \"lane lines\" or \"units\".": "Żadne ustawienie nie pasuje. Spróbuj innych słów, np. „głos”, „linie pasów” lub „jednostki”.",
@@ -922,5 +922,13 @@
  "fully rested after": "potem pełny wypoczynek",
  "+{t} of rest": "+{t} odpoczynku",
  "From your game save at {x}, plus your payments since then. The game saves by itself every few minutes.": "Z twojego zapisu z {x} plus późniejsze płatności. Gra zapisuje się sama co kilka minut.",
- "Tap the screen once to turn the voice on": "Dotknij ekranu raz, aby włączyć głos"
+ "Tap the screen once to turn the voice on": "Dotknij ekranu raz, aby włączyć głos",
+ "TruckNav Pro {v} is out": "TruckNav Pro {v} jest dostępny",
+ "You have {v}. Download it, extract it, run TruckNav Pro Setup from it and click Update.": "Masz {v}. Pobierz, rozpakuj, uruchom z niego TruckNav Pro Setup i kliknij Aktualizuj.",
+ "Download on your PC": "Pobierz na komputerze",
+ "What's new": "Co nowego",
+ "Later": "Później",
+ "Downloading. It lands in your Downloads folder.": "Pobieranie. Plik trafi do folderu Pobrane.",
+ "The download is open on your PC": "Pobieranie otwarto na komputerze",
+ "Could not open it on your PC. Get it from the GitHub page.": "Nie udało się otworzyć na komputerze. Pobierz ze strony GitHub."
 }

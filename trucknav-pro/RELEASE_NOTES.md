@@ -8,6 +8,13 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
 maps once, from the game files you already unpacked: allow about half an hour for each game.
 
+## New in 2.20.1
+Run Update. Coming from 2.20.0 it only takes a moment: the maps stay as they are.
+- **Updates: the download is right there.** When a new version is out, a card on the map has **Download**, **What's new** and
+  **Later**. It only shows while you stand still. On an iPad, Download opens it on your PC.
+- **Detailed roads (beta) are on from the start.** Every lane, lane lines and the real road shapes up close. It's still a beta: some
+  junctions have issues that are being worked on. This update turns it on once for everyone; the switch is in Settings.
+
 ## New in 2.20.0
 Run Update. It cleans up your maps: about 3 to 6 minutes for each game, not a full rebuild.
 - **Ferries: cost, time and sleep.** The turn card and the list of turns show what a ferry or train costs, how long it takes in

@@ -20,7 +20,7 @@ Available in English, Deutsch, Français, Español, Italiano, Polski, Nederlands
 ![Hitch assist](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/hitch.png)
 
 The look follows the time of day in the game (dark from 8 PM to 6 AM), or pick one yourself: Settings → **Map style**. The
-pictures have **Detailed roads (beta)** turned on, with sample company figures.
+pictures have **Detailed roads (beta)** turned on, as it is from the start (Settings has the switch), with sample company figures.
 
 > **Unofficial fan project.** Its look is modeled on TruckNav Sim by Rares Muntean (GPL-3.0), but all the code is new.
 > It is not made or endorsed by SCS Software. The map is built from **your own game files** on your own PC.
@@ -366,7 +366,8 @@ Every extra can be switched on or off:
   (There are no speed camera alerts: the game files TruckNav Pro reads don't say where cameras are.)
 - **Button box, wheel & keys**: see below.
 - **Keep screen awake**: stops the iPad from dimming and locking while TruckNav Pro is open.
-- **Tell me about updates**: checks GitHub for a newer version and lets you know (Settings → Features shows the link).
+- **Tell me about updates**: checks GitHub for a newer version. When there is one, a card shows up while you stand still, with **Download** on it
+  (on an iPad it opens on your PC). The download is under Settings → Features too.
 - **Copy diagnostics**: versions, status and the recent log in one text, ready to paste into a bug report.
 - **Drive recorder**: saves your last 5 drives (what the game reported: position, speed, job, trailer, the in-game route)
   on the PC in `%LOCALAPPDATA%\TruckNavPro\recordings`, a few MB per hour. A drive can be played back exactly
@@ -400,7 +401,7 @@ default route type, button and text sizes, north-up map, screen layout, and the 
 
 ## 6. Updating to a new version
 
-1. Unblock and extract the new TruckNav Pro zip (anywhere, for example Downloads).
+1. Download the new version (the update card in the app has the button), then unblock and extract the zip (anywhere, for example Downloads).
 2. In the **new** folder, double-click **`TruckNav Pro Setup.bat`** and click **Update** → **Update now**.
    (Or open Setup from the desktop shortcut, click **Update**, and paste the path of the new zip.)
 

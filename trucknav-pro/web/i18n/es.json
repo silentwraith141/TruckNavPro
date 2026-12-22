@@ -848,7 +848,7 @@
  "Take the ferry": "Toma el ferry",
  "Take the ferry to {x}": "Toma el ferry a {x}",
  "Detailed roads (beta)": "Carreteras detalladas (beta)",
- "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on, but you are free to try it. Off: simple, smooth roads like the game's own map": "Cada carril, las líneas de carril y la forma real de las carreteras al acercar el mapa. Todavía hay fallos en algunos cruces en los que se está trabajando, pero puedes probarlo. Desactivado: carreteras simples y suaves como en el mapa del juego",
+ "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on. Off: simple, smooth roads like the game's own map": "Cada carril, las líneas de carril y la forma real de las carreteras al acercar el mapa. Todavía hay fallos en algunos cruces en los que se está trabajando. Desactivado: carreteras simples y suaves como en el mapa del juego",
  "Results": "Resultados",
  "Search settings, like \"turn off lane lines\"": "Buscar ajustes, por ejemplo «líneas de carril»",
  "No setting matches that. Try other words, like \"voice\", \"lane lines\" or \"units\".": "Ningún ajuste coincide. Prueba otras palabras, como «voz», «líneas de carril» o «unidades».",
@@ -922,5 +922,13 @@
  "fully rested after": "descansado al llegar",
  "+{t} of rest": "+{t} de descanso",
  "From your game save at {x}, plus your payments since then. The game saves by itself every few minutes.": "De tu partida guardada a las {x}, más tus pagos desde entonces. El juego guarda solo cada pocos minutos.",
- "Tap the screen once to turn the voice on": "Toca la pantalla una vez para activar la voz"
+ "Tap the screen once to turn the voice on": "Toca la pantalla una vez para activar la voz",
+ "TruckNav Pro {v} is out": "TruckNav Pro {v} ya está disponible",
+ "You have {v}. Download it, extract it, run TruckNav Pro Setup from it and click Update.": "Tienes {v}. Descárgalo, extráelo, ejecuta TruckNav Pro Setup desde ahí y pulsa Actualizar.",
+ "Download on your PC": "Descargar en tu PC",
+ "What's new": "Novedades",
+ "Later": "Más tarde",
+ "Downloading. It lands in your Downloads folder.": "Descargando. Lo tendrás en tu carpeta Descargas.",
+ "The download is open on your PC": "La descarga está abierta en tu PC",
+ "Could not open it on your PC. Get it from the GitHub page.": "No se pudo abrir en tu PC. Descárgalo desde la página de GitHub."
 }

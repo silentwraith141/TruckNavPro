@@ -848,7 +848,7 @@
  "Take the ferry": "Pegue a balsa",
  "Take the ferry to {x}": "Pegue a balsa para {x}",
  "Detailed roads (beta)": "Estradas detalhadas (beta)",
- "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on, but you are free to try it. Off: simple, smooth roads like the game's own map": "Cada faixa, as linhas das faixas e o formato real das estradas ao aproximar. Ainda há problemas em alguns cruzamentos que estão sendo corrigidos, mas você pode experimentar. Desligado: estradas simples e suaves como no mapa do jogo",
+ "Every lane, lane lines and the real road shapes when zoomed in. There are still issues at some junctions that are being worked on. Off: simple, smooth roads like the game's own map": "Cada faixa, as linhas das faixas e o formato real das estradas ao aproximar. Ainda há problemas em alguns cruzamentos que estão sendo corrigidos. Desligado: estradas simples e suaves como no mapa do jogo",
  "Results": "Resultados",
  "Search settings, like \"turn off lane lines\"": "Buscar configurações, por exemplo \"linhas das faixas\"",
  "No setting matches that. Try other words, like \"voice\", \"lane lines\" or \"units\".": "Nenhuma configuração corresponde. Tente outras palavras, como \"voz\", \"linhas das faixas\" ou \"unidades\".",
@@ -922,5 +922,13 @@
  "fully rested after": "descansado ao chegar",
  "+{t} of rest": "+{t} de descanso",
  "From your game save at {x}, plus your payments since then. The game saves by itself every few minutes.": "Do seu save das {x}, mais seus pagamentos desde então. O jogo salva sozinho a cada poucos minutos.",
- "Tap the screen once to turn the voice on": "Toque na tela uma vez para ligar a voz"
+ "Tap the screen once to turn the voice on": "Toque na tela uma vez para ligar a voz",
+ "TruckNav Pro {v} is out": "TruckNav Pro {v} está disponível",
+ "You have {v}. Download it, extract it, run TruckNav Pro Setup from it and click Update.": "Você tem {v}. Baixe, extraia, execute o TruckNav Pro Setup de dentro dele e clique em Atualizar.",
+ "Download on your PC": "Baixar no seu PC",
+ "What's new": "Novidades",
+ "Later": "Mais tarde",
+ "Downloading. It lands in your Downloads folder.": "Baixando. O arquivo vai para a pasta Downloads.",
+ "The download is open on your PC": "O download foi aberto no seu PC",
+ "Could not open it on your PC. Get it from the GitHub page.": "Não foi possível abrir no seu PC. Baixe pela página do GitHub."
 }

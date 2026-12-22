@@ -2,7 +2,7 @@
 // when you have more time, and doesn't change in towns (where the game's own time scale drops to 3).
 import fs from 'node:fs'; import vm from 'node:vm';
 const src = fs.readFileSync(new URL('../web/extras.js', import.meta.url), 'utf8');
-const ctx = { SET: { sleepPlan: true, fuelPlan: false, weighAlerts: false }, setTimeout: () => 0, console, document: { addEventListener() {}, visibilityState: 'visible' }, navigator: {} };
+const ctx = { SET: { sleepPlan: true, fuelPlan: false, weighAlerts: false }, setTimeout: () => 0, setInterval: () => 0, console, document: { addEventListener() {}, visibilityState: 'visible' }, navigator: {} };
 ctx.window = ctx; ctx.distStr = (m) => `${Math.round(m / 100) / 10} km`; ctx.hmStr = (s) => `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`;
 let curScale = 20; ctx.gameScale = () => curScale; // the app's helper: the game's current time scale
 vm.createContext(ctx); vm.runInContext(src, ctx);
