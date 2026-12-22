@@ -63,8 +63,11 @@ export class Router {
   // A route found from startStates() starts at `next`; putting `prev` in front makes the route include the piece you're
   // on. On a long straight road the next road point can be hundreds of metres ahead, and a route starting there left you
   // "off route" right away, so it was planned again and again (after a U-turn, or in a truck stop's lot).
+  // the piece you're ON, not one that begins a few metres in front of you (2.20.0): coming out of a gate you face the
+  // street, and the piece leading away to one side was taken as yours, so the route went that way and turned round
+  onPiece(x, y, hx, hy) { const on = this.roadUnder(x, y, hx, hy); return on && on.t <= 0 && on.d > 6 ? null : on; }
   pieceUnder(x, y, hx, hy) {
-    const on = this.roadUnder(x, y, hx, hy); if (!on) return null;
+    const on = this.onPiece(x, y, hx, hy); if (!on) return null;
     const off = this.md.off; let lo = 0, hi = off.length - 2;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (off[mid] <= on.e) lo = mid; else hi = mid - 1; }
     return { prev: lo, next: this.md.to[on.e] };
@@ -74,7 +77,7 @@ export class Router {
 
   startStates(x, y, hx, hy, loose = false) {
     const md = this.md, out = [];
-    const on = loose ? null : this.roadUnder(x, y, hx, hy);
+    const on = loose ? null : this.onPiece(x, y, hx, hy);
     if (on) { // start from the end of the piece you're on, the rest of it costs its length
       const sp = md.dur[on.e] > 0 ? md.dist[on.e] / md.dur[on.e] : 15;
       return [[md.to[on.e], (on.L * (1 - on.t)) / Math.max(1, sp)]];

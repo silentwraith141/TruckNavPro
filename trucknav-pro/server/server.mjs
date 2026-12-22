@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { MapData } from './mapdata.mjs';
 import { Router } from './router.mjs';
-import { buildRoute, trackProgress, crossingsAhead, spliceEnds, arrivalSide, offRoute, routeFollows, stillDrivingTo, gameTurnedRound } from './nav.mjs';
+import { buildRoute, trackProgress, crossingsAhead, spliceEnds, arrivalSide, offRoute, routeFollows, stillDrivingTo, gameTurnedRound, gameShorter, drivenBack } from './nav.mjs';
 import { yardAt, lotAt, yardPath, yardOutside, yardBox, gateInside } from './yard.mjs';
 import { mapSample } from './mapsample.mjs';
 import { decodeItems, buildGameRoute, labelForPoint } from './gameroute.mjs';
@@ -334,7 +334,7 @@ function applyGameRoute() {
     const last = groute.items[groute.items.length - 1];
     // 2.13.8: and only when it still goes the same way. Before, the same end point was enough, so a stop added in game
     // (fuel, rest, repair) and the game's own reroute after a wrong turn were thrown away while you were near our line.
-    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && !offRoute(nav.progress, tele.hx, tele.hy, tele.speed) && !gameTurnedRound(groute.items, tele, nav.progress.remainD) && Date.now() - (nav.progressAt || 0) < 3000 && gameRouteSameWay(nav.route, groute.items, nav.progress.along) && samePin(pinToEnd(), groute.pinUsed)) { groute.builtSeq = groute.keptSeq = groute.seq; return; } // kept ours (keptSeq: if you turn out to be leaving it, the game's newer one is there to take at once)
+    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && !offRoute(nav.progress, tele.hx, tele.hy, tele.speed) && !gameTurnedRound(groute.items, tele, nav.progress.remainD) && !gameShorter(groute.items, tele, nav.progress.remainD) && Date.now() - (nav.progressAt || 0) < 3000 && gameRouteSameWay(nav.route, groute.items, nav.progress.along) && samePin(pinToEnd(), groute.pinUsed)) { groute.builtSeq = groute.keptSeq = groute.seq; return; } // kept ours (keptSeq: if you turn out to be leaving it, the game's newer one is there to take at once)
   }
   groute.lastBuild = Date.now(); groute.builtSeq = groute.seq; groute.keptSeq = null;
   const t0 = Date.now();
@@ -484,8 +484,11 @@ const truckYard = (md, any = false) => { if ((!yardsOn && !any) || Math.abs(tele
 // when you're 10 m clear of it. Works whether or not routes through yards are switched on.
 // no road of the map within 30 m, for half a minute at most
 function offTheMap() {
-  const m = getMap(tele.game); if (!m || !m.router || m.router.roadUnder(tele.x, tele.y, 0, 0, 30)) { offTheMap.since = 0; return false; }
-  offTheMap.since = offTheMap.since || Date.now(); return Date.now() - offTheMap.since < 30000;
+  const m = getMap(tele.game); if (!m || !m.router || m.router.roadUnder(tele.x, tele.y, 0, 0, 30)) { offTheMap.from = null; return false; }
+  // 2.20.0: for as long as you're in there, not for 30 seconds. Parked in a big lot (Los Angeles, 140 m from the street) the
+  // time ran out, and circling to the exit planned a new way every few seconds. Only well away from where it began (a road
+  // the map doesn't have) does it count as leaving the route.
+  offTheMap.from = offTheMap.from || [tele.x, tele.y]; return Math.hypot(tele.x - offTheMap.from[0], tele.y - offTheMap.from[1]) < 500;
 }
 function yardQuiet() {
   const m = getMap(tele.game), md = m && m.md;
@@ -740,6 +743,7 @@ function tick() {
       nav.arrived = true; nav.arrivedAt = Date.now(); log('arrived');
       if (sim.on && tele.job && nav.source === 'job') finance.simDelivered(tele.game, tele.job.income, tele.time, tele.job.comp); // the simulator pays on arrival
     }
+    const back = tele.speed > 2 && nav.route && drivenBack(nav.route, p, tele.hx, tele.hy) > 80; // the wrong way along it
     if (nav.arrived && Date.now() - nav.arrivedAt > 20000) clearRoute();
     // off the route (2.13.4): the distance is now measured to the road's real curve, so a tighter limit is safe and a
     // bend no longer looks like leaving the route; well clear of it, it counts twice as fast
@@ -752,8 +756,8 @@ function tick() {
     else if (p && p.offset < 400 && offTheMap()) nav.route.offCount = 0;
     // 2.13.8: also when you're still close to the line but driving across it or against it (the first part of a wrong
     // street in town), so a wrong turn is noticed before you've gone a block
-    else if (p && !nav.arrived && offRoute(p, tele.hx, tele.hy, tele.speed)) {
-      const how = offRoute(p, tele.hx, tele.hy, tele.speed);
+    else if (p && !nav.arrived && (offRoute(p, tele.hx, tele.hy, tele.speed) || back)) {
+      const how = offRoute(p, tele.hx, tele.hy, tele.speed) || 1;
       nav.route.offCount += p.offset > 80 ? 2 : 1;
       // following the game's route: the game replans by itself (and its new route is now taken up), so we step in only
       // if it hasn't after about 4 s. Heading away while still close needs a little longer than being clearly off.
@@ -769,7 +773,8 @@ function tick() {
         // take the game's route again first, and plan our own only if you're not on that either
         // "Route updated" only when the route really changed (2.13.8), not when the same route is planned again
         const before = routeSig(nav.route);
-        if (retakeGameRoute()) { log('off route - back on the in-game route'); if (routeSig(nav.route) !== before) nav.rerouted = Date.now(); }
+        if (!back && retakeGameRoute()) { // (backwards on the game's route: taking it again wouldn't help)
+          log('off route - back on the in-game route'); if (routeSig(nav.route) !== before) nav.rerouted = Date.now(); }
         else {
           if (nav.source === 'game') nav.source = 'job'; // plan to the same end point ourselves
           log('off route - rerouting');

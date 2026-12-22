@@ -71,7 +71,8 @@ export function buildGameRoute(md, router, items, labelFor, truck = null) {
       const t = Math.max(0, Math.min(1, ((truck.x - ax) * dx + (truck.y - ay) * dy) / L2)), d = Math.hypot(ax + dx * t - truck.x, ay + dy * t - truck.y);
       if (d < bd) { bd = d; bk = k; }
     }
-    if (bk >= 0) { seq.splice(0, bk); joined = true; }
+    if (bk >= 0) seq.splice(0, bk);
+    joined = true; // further off too (2.20.0): the game's own first point, not a way there of ours by the road you happen to face
   }
   // 2. stitch consecutive nodes together with short local searches
   const states = [];

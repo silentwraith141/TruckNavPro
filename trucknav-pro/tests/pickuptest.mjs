@@ -1,7 +1,7 @@
 // Driving to a pickup (2.18.3, from a drive to Golden Meadows in Columbia): the directions and the blue line stay until
 // you're there, the game's new route after a missed turn isn't mistaken for the old one, and a lane's outline that folds
 // over itself leaves no hole in the road.
-import { stillDrivingTo, gameTurnedRound } from '../server/nav.mjs';
+import { stillDrivingTo, gameTurnedRound, gameShorter, drivenBack } from '../server/nav.mjs';
 import { folded, tileSurface } from '../tools/surfaces.mjs';
 let bad = 0; const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
 const route = { xs: [16600, 16904, 16900], ys: [-1560, -1600, -1653], totalD: 360, legs: [{ d: 360, end: 2 }] }, pk = { x: 16876, y: -1735 }, at = (along) => ({ along, remainD: 360 - along });
@@ -13,6 +13,11 @@ ok(!stillDrivingTo({ ...route, xs: [16600, 20000, 25000], legs: [{ d: 9000, end:
 const back = [[16950, -1605], [16921, -1599], [16904, -1614], [16902, -1636], [16900, -1653]].map(([x, y]) => ({ x, y }));
 ok(gameTurnedRound(back, { x: 16955, y: -1603 }, 58), 'the game planned back to the turn you passed: a new route');
 ok(!gameTurnedRound(back.slice(2), { x: 16903, y: -1610 }, 50), "the game's route sent again: the same one");
+ok(gameShorter(back, { x: 16955, y: -1603 }, 420) && !gameShorter(back, { x: 16955, y: -1603 }, 130), 'ours has a detour the game\'s has not: a new route; about as long: the same one');
+{ // out of a yard and the wrong way along the route (Columbia, 2.20.0)
+  const r = {}, go = (along, hx, offset = 1) => drivenBack(r, { along, offset, dir: [1, 0] }, hx, 0);
+  ok(go(500, 1) === 0 && go(430, -1) === 70 && go(380, -1) === 120, 'driving it backwards is counted'); ok(go(390, 1) === 0, 'facing along it again: fine'); ok(go(600, 1) === 0 && go(595, -1) === 5, 'further on: counted from there');
+}
 const q = [[0, -5], [10, -5], [10, 5], [0, 5]];
 ok(!folded(q) && folded([[0, -5], [-8, -5], [10, 5], [0, 5]].map(([x, y], i) => (i === 1 ? [-30, y] : [x, y]))), 'a folded outline is recognised');
 { // the real spot: the road pieces round the turn into Golden Meadows (map tile 8_-1)

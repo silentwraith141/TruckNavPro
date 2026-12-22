@@ -1,5 +1,5 @@
 {
- "code": "9cf8ba45f6f2144a",
+ "code": "23a0e0cc92fcdf25",
  "version": "2.20.0",
  "drives": {
   "ats-columbia-pickup.ndjson.gz": {
@@ -36,7 +36,7 @@
    "wrongSide": 0,
    "farStart": 0,
    "gap": 0,
-   "points": 304,
+   "points": 301,
    "hitch": 0,
    "delivered": 0,
    "arrived": 0
@@ -49,7 +49,7 @@
    "wrongSide": 0,
    "farStart": 0,
    "gap": 0,
-   "points": 278,
+   "points": 275,
    "hitch": 1,
    "delivered": 0,
    "arrived": 0

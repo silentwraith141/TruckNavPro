@@ -17,6 +17,10 @@ Run Update. It cleans up your maps: about 3 to 6 minutes for each game, not a fu
 - **Trains** say "Take the train" instead of "Take the ferry".
 - **Cleaner roads.** Leftover lines from the map builder that lay on top of the real road are out of the map: 32 in ATS and 43 in
   ETS2 on the full map. They showed as double roads and lane lines through junctions, and could pull the route to the wrong side.
+- **Big parking lots: no more flipping routes.** In a lot the map has no roads for, the app keeps your route until you're back at a
+  street. After half a minute in there it planned a new way every few seconds.
+- **Leaving a lot or a yard.** The route starts at the street the game sends you to, without a detour to one side and a U-turn. And
+  when you drive out the other way, it notices that you're following the route backwards and plans a new one.
 
 ## New in 2.19.0
 - **Log Book.** A new screen and home panel that look like a driver's daily log, made easy to read: the 24-hour grid with Off duty,

@@ -562,6 +562,15 @@ export function offRoute(p, hx, hy, speed) {
   return 0;
 }
 
+// Driving the route backwards (2.20.0): on the line, but every metre takes you further from the end. Coming out of a yard
+// the other way than the route goes looked like being on it, for as long as you kept going. Metres driven back so far.
+export function drivenBack(route, p, hx, hy) {
+  if (!route || !p) return 0;
+  if (route.furthest == null || p.along > route.furthest || p.offset > 35) route.furthest = p.along;
+  if (!p.dir || hx * p.dir[0] + hy * p.dir[1] > -0.5) return 0; // facing along it again (or across: the U-turn itself)
+  return route.furthest - p.along;
+}
+
 // Still on the way to the pickup (2.18.3)? "Hook up your trailer first" used to replace the directions and the blue line
 // as soon as the trailer was within 250 m, with the last turn still ahead (Golden Meadows, Columbia: gone 270 m before the
 // entrance, at 33 mph). It waits until you're in the yard or at the end of the way there. pk = where the trailer is.
@@ -579,6 +588,12 @@ export function gameTurnedRound(items, t, remainD) {
   let k = 0, bd = Infinity; for (let i = 0; i < items.length; i++) { const d = Math.hypot(items[i].x - t.x, items[i].y - t.y); if (d < bd) { bd = d; k = i; } }
   let L = 0; for (let i = k + 1; i < items.length; i++) L += Math.hypot(items[i].x - items[i - 1].x, items[i].y - items[i - 1].y);
   return L > remainD + 25 && remainD < 3000;
+}
+// ... or ours has a detour the game's doesn't (2.20.0): the same roads and the same end, and clearly longer
+export function gameShorter(items, t, remainD) {
+  if (!items || items.length < 2 || remainD == null || Math.hypot(items[0].x - t.x, items[0].y - t.y) > 150) return false;
+  let L = Math.hypot(items[0].x - t.x, items[0].y - t.y); for (let i = 1; i < items.length; i++) L += Math.hypot(items[i].x - items[i - 1].x, items[i].y - items[i - 1].y);
+  return remainD > L * 1.05 + 120;
 }
 
 // Does the game's route (its road points, from the truck on) follow our route? (2.13.8) Used to keep our route when the
