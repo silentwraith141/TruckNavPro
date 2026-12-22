@@ -61,9 +61,7 @@ struct RouteHeader {          // 128 bytes
   float nextDist;             // 104 metres to the next pin
   float nextTime;             // 108 seconds
   uint32_t nextOk;            // 112
-  // 2.19.0: the bank balance, straight from the game's own bank unit. moneyOk = 1 while it's being read.
-  int64_t money;              // 116
-  uint32_t moneyOk;           // 124
+  char pad[12];               // 116
 };
 struct RouteItem {            // 24 bytes, in the game's order
   uint64_t uid;               // map node uid (same as the map files' node uid)
@@ -200,84 +198,6 @@ static void updateAdvisor(uint64_t gps, float firstD) {
   MemoryBarrier(); g_hdr->nextOk = ok ? 1 : 0;
 }
 
-// ------------------------------------------------------------------ the bank balance (2.19.0)
-// The game keeps a table of every unit class with its values' names, which it uses to load and save games:
-//   { class descriptor*, offset (u64), type (u64), extra (u64), name (const char*) }      40 bytes each
-// So the balance is found by name ("money_account", type 0x31 = whole number of 64 bits) and where it sits is read from
-// the table, not guessed: a game update may move it. The units: economy -> bank -> money_account. The economy is found
-// from game_ctrl by looking for a pointer to a unit of that class. A unit's class comes from its vtable slot 5, whose code
-// just returns the descriptor's address; that code is read here, not run.
-static uint64_t g_econDesc = 0, g_bankDesc = 0, g_econSlot = 0;
-static uint32_t g_moneyOff = 0, g_bankOff = 0;
-static bool g_moneyFound = false;
-
-struct Range { uint64_t lo, hi; bool exec; };
-static Range g_sec[24]; static int g_nsec = 0;
-static void sections() {
-  auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(g_base); auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(g_base + dos->e_lfanew); auto sec = IMAGE_FIRST_SECTION(nt);
-  g_nsec = 0; for (int s = 0; s < nt->FileHeader.NumberOfSections && g_nsec < 24; s++, sec++) g_sec[g_nsec++] = {g_base + sec->VirtualAddress, g_base + sec->VirtualAddress + sec->Misc.VirtualSize, (sec->Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0};
-}
-static bool inImage(uint64_t p, bool exec) { for (int i = 0; i < g_nsec; i++) if (p >= g_sec[i].lo && p < g_sec[i].hi) return !exec || g_sec[i].exec; return false; }
-
-// the table row of a value called `name` whose type is `type`; its neighbour `next` must follow, so it's the right class
-static uint64_t findRow(const char* name, uint64_t type, const char* next) {
-  size_t nl = strlen(name) + 1; uint64_t str[8]; int ns = 0;
-  for (int s = 0; s < g_nsec; s++) { if (g_sec[s].exec) continue;
-    for (uint64_t p = g_sec[s].lo; p + nl <= g_sec[s].hi && ns < 8; ) {
-      if (!readable(p, 1)) { p = (p | 0xfff) + 1; continue; }
-      uint64_t end = g_okHi < g_sec[s].hi ? g_okHi : g_sec[s].hi; if (end < p + nl) { p = end; continue; }
-      const char* q = static_cast<const char*>(memchr(reinterpret_cast<void*>(p), name[0], end - nl + 1 - p)); if (!q) { p = end; continue; }
-      uint64_t a = reinterpret_cast<uint64_t>(q); if (memcmp(q, name, nl) == 0 && (a == g_sec[s].lo || q[-1] == 0)) str[ns++] = a; p = a + 1; } }
-  for (int s = 0; s < g_nsec; s++) { if (g_sec[s].exec) continue;
-    for (uint64_t p = (g_sec[s].lo + 7) & ~7ull; p + 8 <= g_sec[s].hi; p += 8) {
-      if (!(p >= g_okLo && p + 8 <= g_okHi) && !readable(p, 8)) { p = ((p | 0xfff) + 1) - 8; continue; }
-      uint64_t v = *reinterpret_cast<uint64_t*>(p); bool hit = false; for (int i = 0; i < ns; i++) hit |= v == str[i]; if (!hit) continue;
-      uint64_t row = p - 0x20, off, ty, desc, nx; if (!rd(row, desc) || !rd(row + 8, off) || !rd(row + 16, ty) || ty != type || off < 8 || off > 0x4000 || !inImage(desc, false)) continue;
-      if (next) { char b[40] = {0}; size_t k = strlen(next) + 1; if (!rd(row + 0x28 + 0x20, nx) || k > sizeof b || !readable(nx, k)) continue; memcpy(b, reinterpret_cast<void*>(nx), k); if (memcmp(b, next, k)) continue; }
-      return row; } }
-  return 0;
-}
-static uint64_t classOf(uint64_t obj) {
-  uint64_t vt, fn; if ((obj & 7) || !rd(obj, vt) || (vt & 7) || !inImage(vt, false) || !rd(vt + 5 * 8, fn) || !inImage(fn, true)) return 0;
-  uint8_t c[8]; int32_t rel; if (!rd(fn, c)) return 0;
-  if (c[0] == 0xE9) { memcpy(&rel, c + 1, 4); fn += 5 + rel; if (!inImage(fn, true) || !rd(fn, c)) return 0; }
-  if (c[0] != 0x48 || (c[1] != 0x8D && c[1] != 0x8B) || c[2] != 0x05 || c[7] != 0xC3) return 0; // lea / mov rax, [rip + rel]; ret
-  memcpy(&rel, c + 3, 4); uint64_t a = fn + 7 + rel; if (c[1] == 0x8B && !rd(a, a)) return 0; return a;
-}
-static bool named(uint64_t desc, const char* name) { // the descriptor's first value points to the class's name
-  uint64_t pn, n; size_t k = strlen(name) + 1; return desc && rd(desc, pn) && rd(pn, n) && readable(n, k) && memcmp(reinterpret_cast<void*>(n), name, k) == 0;
-}
-static bool isBank(uint64_t obj) { uint64_t c = classOf(obj); if (!c) return false; if (c == g_bankDesc) return true; if (!g_bankDesc && named(c, "bank")) { g_bankDesc = c; return true; } return false; }
-static void findMoney() {
-  sections(); uint64_t m = findRow("money_account", 0x31, "coinsurance_fixed"); if (!m) { logf(SCS_LOG_TYPE_message, "bank balance: not found in this game version"); return; }
-  uint64_t off; rd(m + 8, off); g_moneyOff = static_cast<uint32_t>(off);
-  g_moneyFound = true; logf(SCS_LOG_TYPE_message, "bank balance: found (offset %x)", g_moneyOff);
-}
-// looks through game_ctrl's pointers, and one step further, a little at a time so no frame is held up
-static uint64_t g_look[3000]; static int g_nlook = 0, g_ilook = 0; static uint32_t g_rest = 0; static uint64_t g_lookFrom = 0;
-static bool isBankOf(uint64_t eco, uint32_t& off) { // the economy's pointer to the bank is among its first values
-  for (uint32_t o = 8; o < 0x400; o += 8) { uint64_t b; if (rd(eco + o, b) && b > 0x10000 && isBank(b)) { off = o; return true; } } return false;
-}
-static void lookFrom(uint64_t bc) {
-  if (g_lookFrom != bc) { g_lookFrom = bc; g_nlook = 0; g_ilook = 0; g_rest = 0; }
-  if (g_rest) { g_rest--; return; }
-  if (!g_nlook) { for (uint32_t o = 8; o < 0x5000 && g_nlook < 3000; o += 8) { uint64_t p; if (!rd(bc + o, p)) break; if (p > 0x10000 && classOf(p)) g_look[g_nlook++] = bc + o; } g_ilook = 0; }
-  for (int k = 0; k < 40 && g_ilook < g_nlook; k++, g_ilook++) { uint64_t p; uint32_t off; if (!rd(g_look[g_ilook], p)) continue; uint64_t c = classOf(p); if (!c) continue;
-    if (isBank(p)) { g_econSlot = 0; g_bankOff = 0; g_econDesc = c; g_econSlot = g_look[g_ilook]; return; } // straight to the bank
-    if (isBankOf(p, off)) { g_econSlot = g_look[g_ilook]; g_bankOff = off; g_econDesc = c; logf(SCS_LOG_TYPE_message, "bank balance: reading it"); return; } }
-  if (g_ilook >= g_nlook) { g_nlook = 0; g_rest = 20; } // nothing yet: again in about 10 seconds
-}
-static void updateMoney(uint64_t bc) {
-  if (!g_moneyFound) return; bool ok = false; int64_t v = 0;
-  if (g_econSlot && g_lookFrom == bc) { // walk the whole way each time: another profile has another bank
-    uint64_t e, b = 0; if (rd(g_econSlot, e) && classOf(e) == g_econDesc) { b = e; if (g_bankOff && !(rd(e + g_bankOff, b) && isBank(b))) b = 0; }
-    ok = b && rd(b + g_moneyOff, v) && v > -100000000000ll && v < 1000000000000ll; if (!ok) g_econSlot = 0;
-  } else { g_econSlot = 0; lookFrom(bc); }
-  if (!ok) { g_hdr->moneyOk = 0; return; }
-  if (g_hdr->moneyOk && g_hdr->money == v) return;
-  g_hdr->moneyOk = 0; MemoryBarrier(); g_hdr->money = v; MemoryBarrier(); g_hdr->moneyOk = 1;
-}
-
 typedef void* (*get_desc_fn)(void*);
 
 static bool isGameCtrl(uint64_t bc) {
@@ -308,8 +228,7 @@ static void setStatus(uint32_t st) {
 static void update() {
   g_okLo = g_okHi = 0; // memory can be freed between updates: re-check regions each time
   uint64_t bc = 0;
-  if (!rd(g_baseCtrlPtrAddr, bc) || !bc || !isGameCtrl(bc)) { g_hdr->moneyOk = 0; setStatus(STATUS_NOT_DRIVING); return; }
-  updateMoney(bc);
+  if (!rd(g_baseCtrlPtrAddr, bc) || !bc || !isGameCtrl(bc)) { setStatus(STATUS_NOT_DRIVING); return; }
   uint64_t gps = bc + g_gpsOffset;
   uint64_t rt = 0;
   if (!rd(gps + OFF_ROUTE_TASK, rt) || !rt) { setStatus(STATUS_NO_ROUTE); return; }
@@ -374,7 +293,6 @@ RIGNAV_EXPORT SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const sc
   } else {
     g_hdr->status = STATUS_NOT_DRIVING;
     logf(SCS_LOG_TYPE_message, "ready (%s)", g_hdr->game);
-    findMoney();
   }
   if (p->register_for_event(SCS_TELEMETRY_EVENT_frame_end, on_frame_end, nullptr) != SCS_RESULT_ok) {
     logf(SCS_LOG_TYPE_error, "could not register for frame_end");
