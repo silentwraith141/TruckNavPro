@@ -27,6 +27,19 @@ export function halfGap(look) {
   const m = /(?:^|\s)(\d)-(\d)-(\d)(?=\s|$)/.exec(look.name || '');
   return m && +m[1] === l && +m[3] === r ? (+m[2] * LANE) / 2 : 0; // "2-1-2" with 3 + 2 lanes: the middle one is counted already
 }
+// what's in that gap: 2 = a turn lane ("2-1-2", painted), 4 = a raised or barrier median (the look has an offset of its own)
+export function gapKind(look) {
+  const l = (look.lanesLeft || []).length, r = (look.lanesRight || []).length; if (!l || !r) return 0;
+  if (look.offset >= 0.75) return 4; const m = /(?:^|\s)(\d)-(\d)-(\d)(?=\s|$)/.exec(look.name || ''); return m && +m[2] === 1 && +m[1] === l && +m[3] === r ? 2 : 0;
+}
+// dirt, field and service roads: no painted lines
+export const unpainted = (l) => { const a = [...(l.lanesLeft || []), ...(l.lanesRight || [])]; return a.length > 0 && a.every((n) => /no_vehicles|\.dirt/.test(n)); };
+// how the game itself paints a road, where its name tells ("Road 1 lane broken", "Road double no outer lanes"):
+// 8 nothing, 16 / 32 / 64 a broken / single / double centre line, 128 no edge lines
+export function paintOf(l) {
+  const n = ` ${(l.name || '').toLowerCase()} `; if (unpainted(l) || /\bdirt\b|\bno lanes\b/.test(n)) return 8;
+  return (/\b(broken)\b/.test(n) ? 16 : /\broad (?:\d lane )?single\b/.test(n) ? 32 : /\broad (?:\d lane )?double\b/.test(n) ? 64 : 0) | (/\bno outer\b/.test(n) ? 128 : 0) | (/\bno center\b/.test(n) ? 256 : 0);
+}
 // how far right of its line a one-way road's middle is, metres (travel along the line for right lanes)
 export function laneShift(left, right) {
   if (left && right) return 0;
@@ -90,7 +103,7 @@ export function gameRoads({ roads, nodes, looks, laneEnds = null, log = null }) 
   const out = [], sh = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v * 10) / 10 : -1);
   const run = (first) => {
     let e = first, pts = [], len = 0;
-    const emit = () => { const l = first.look, left = (l.lanesLeft || []).length, right = (l.lanesRight || []).length; if (pts.length >= 4) out.push({ props: { cls: first.cls, lanes: left + right, left, right, flags: 0, shL: sh(l.shoulderSpaceLeft), shR: sh(l.shoulderSpaceRight), off: gapOf(first.r) * 2 }, pts, shift: laneShift(left, right) }); };
+    const emit = () => { const l = first.look, left = (l.lanesLeft || []).length, right = (l.lanesRight || []).length; if (pts.length >= 4) out.push({ props: { cls: first.cls, lanes: left + right, left, right, flags: gapKind(l) | paintOf(l), shL: sh(l.shoulderSpaceLeft), shR: sh(l.shoulderSpaceRight), off: gapOf(first.r) * 2 }, pts, shift: laneShift(left, right) }); };
     while (e && !e.used) {
       e.used = true; const p = hermitePts(e.a, e.b, e.r.length); pts = pts.length ? pts.concat(p.slice(2)) : p; len += e.r.length || 0;
       if (len > CHAIN_M) { emit(); pts = []; len = 0; }

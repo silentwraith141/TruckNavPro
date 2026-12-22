@@ -124,7 +124,7 @@ A small background helper can do these for you while ATS or ETS2 is running. The
 - **Seamless road surfaces**: up close, all the asphalt is one shape with edge lines that never break, gaps in the game data filled in, and centre turn lanes and medians drawn where the game has them (Settings → Appearance; maps updated with 2.13 or newer, see [Junctions and interchanges](#junctions-and-interchanges)).
 - **Wait for the trailer**: at the pickup, the app says to hook up your trailer before giving directions to the delivery (Settings → Navigation).
 - **Finish the turn first**: the next turn only shows and is said once you're through the one you're making (Settings → Navigation).
-- **Route in your lane** up close: the line runs in your lane, moves into the lanes the lane arrows say to use (with a band as wide as those lanes), and at junctions it takes the turn lane for the way you go (Settings → Appearance → **Route in your lane**).
+- **Route in your lane** up close: the line runs in your lane, moves into the lanes the lane arrows say to use, and at junctions it takes the turn lane for the way you go (Settings → Appearance → **Route in your lane**).
 - **Road directions**: "turn right onto I-80 East" (Settings → Navigation).
 - **Says which lanes to use**: "keep right, use the right 2 lanes" (Settings → Navigation).
 - **Roundabouts**: the route line goes round the ring and you hear "at the roundabout, take the 2nd exit" (Settings → Navigation → **Roundabout exits**; maps updated with 2.12.11 or newer).
@@ -244,6 +244,15 @@ Up close, roads and lane lines are smoothed so they curve instead of showing kin
 Bridges and overpasses are drawn on top of the roads and water they cross, with a darker edge and a soft shadow, so
 you can see which road goes over which (Settings → Appearance → **Bridges and overpasses**; maps updated with 2.12 or
 newer). They're found from the heights of the roads and the ground in your game files.
+
+**Which lane to be in**: up close the route line runs in the middle of the lanes that go your way (one lane: in it, several:
+in the middle of them), moves over before each junction and follows the game's own lanes through it. With Detailed roads
+(beta) the turn lanes have painted arrows as well (maps updated with 2.18 or newer).
+
+**Painted lines by the rules** (Detailed roads (beta), maps updated with 2.17 or newer): lane, centre, edge and stop lines
+where the game's lanes are, painted the way each country does it: the US federal manual (MUTCD) in ATS, and in ETS2 the
+national rules for the countries whose official tables were found, with the common European pattern for the rest. The
+rules are in `web/markings.json`, with where each number comes from. Shoulders have the width the game gives each road.
 
 **Real road shapes** (maps updated with 2.16 or newer): up close, every road is drawn from the game's own road pieces, with
 the number of lanes, shoulders and centre gap each piece really has, so roads line up with their junctions, lanes are

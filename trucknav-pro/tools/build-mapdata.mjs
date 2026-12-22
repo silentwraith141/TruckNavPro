@@ -17,7 +17,8 @@ import { toGame } from './projection.mjs';
 import { readFootprints, tileBuildings } from './buildings.mjs';
 import { makeBridgeFinder } from './bridges.mjs';
 import { roundaboutWays } from './roundabout.mjs';
-import { addSurfaces } from './surfaces.mjs';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { cutHairpins } from './hairpins.mjs';
 import { pickScenery, lookKind } from './scenery.mjs';
 import { gameRoads, shiftRight, halfGap, laneShift } from './gameroads.mjs';
@@ -155,7 +156,7 @@ function addFeature(kind, props, flat) {
         if (kind === 'r') b.r.push(li === 0 ? (props.shL >= 0 && props.shR >= 0 ? [props.cls, props.lanes, enc, props.left, props.right, props.flags, props.shL, props.shR, ...(props.off ? [props.off] : [])] : props.off ? [props.cls, props.lanes, enc, props.left, props.right, props.flags, props.shL, props.shR, props.off] : [props.cls, props.lanes, enc, props.left, props.right, props.flags]) : [props.cls, props.lanes, enc]);
         else if (kind === 'a') b.a.push([props.color, props.z, enc]);
         else if (kind === 'p') b.p.push([props.color, props.z, enc]);
-        else if (kind === 'c') (b.c ||= []).push([props.cls, props.marks ? 1 : 0, enc]);
+        else if (kind === 'c') (b.c ||= []).push([props.cls, props.marks ? 1 : 0, enc, props.pf, props.z0, props.z1]);
         else if (kind === 'g') (b.g ||= []).push([props.cls, props.lanes, enc, props.left, props.right, props.flags, props.shL, props.shR, props.h]);
         else b.f.push([enc]);
       }
@@ -243,8 +244,31 @@ function initBridges() {
     if (SHOW_HIDDEN) sceneryRoads(nodes, roads); else hiddenEnds(nodes, roads);
     const lanes = junctionLanes(nodes); closeRoads(nodes, roads, lanes);
     const elevation = fs.existsSync(ef) ? readJson(ef) : [];
-    BRIDGES = makeBridgeFinder({ roads, nodes, elevation, lanes, log });
+    inlineDecks(nodes, roads);
+    BRIDGES = makeBridgeFinder({ roads: roads.concat(DECKS.map((d) => d.piece)), nodes, elevation, lanes, log });
   } catch (e) { log('bridges: skipped (' + e.message + ')'); BRIDGES = null; }
+}
+// Junction pieces that are just more of the same road (2.18.0): one way in, one way out, straight on (where a lane is
+// added or the turn lane changes sides). On an overpass they are bridge too: left out, the deck had a hole in the middle
+// and the lines of the highway below ran across it.
+const DECKS = [];
+function inlineDecks(nodes, roads) {
+  const pf = path.join(args.parsed, `${MAP}-prefabs.json`), df = path.join(args.parsed, `${MAP}-prefabDescriptions.json`), lf = path.join(args.parsed, `${MAP}-roadLooks.json`);
+  if (!HAS_PREFAB_LANES || !GAME_ROADS || ![pf, df, lf].every((f) => fs.existsSync(f))) return;
+  const looks = new Map(readJson(lf).map((l) => [l.token, l])), at = new Map(); for (const r of roads) if (!r.hidden) for (const u of [r.startNodeUid, r.endNodeUid]) at.set(String(u), looks.get(r.look));
+  const descs = new Map(readJson(df).filter((d) => d.nodes && d.nodes.length === 2 && (d.navCurves || []).length).map((d) => [d.token, d]));
+  for (const p of readJson(pf)) {
+    const d = p.hidden ? null : descs.get(p.token), nu = (p.nodeUids || []).length; if (!d || nu !== 2) continue;
+    const oi = (p.originNodeIndex || 0) % 2, O = d.nodes[p.originNodeIndex || 0], on = nodes.get(String(p.nodeUids[0])); if (!O || !on) continue;
+    const rot = (on.rotation || 0) - (O.rotation || 0), c = Math.cos(rot), s = Math.sin(rot), tp = (x, y) => [c * (x - O.x) - s * (y - O.y) + on.x, s * (x - O.x) + c * (y - O.y) + on.y];
+    const u = [0, 1].map((k) => String(p.nodeUids[(k - oi + 2) % 2])), a = nodes.get(u[0]), b = nodes.get(u[1]); if (!a || !b) continue; const L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 10 || L > 250) continue;
+    const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L; if ([a, b].some((n) => Math.abs(Math.cos(n.rotation) * ux + Math.sin(n.rotation) * uy) < 0.97)) continue; // straight on
+    const off0 = tp(d.nodes[1 - (p.originNodeIndex || 0)].x, d.nodes[1 - (p.originNodeIndex || 0)].y), far = nodes.get(String(p.nodeUids[1])); if (!far || Math.hypot(off0[0] - far.x, off0[1] - far.y) > 3) continue;
+    const mids = [], ns = []; // the middle of all its lanes, at each end
+    for (const nd of d.nodes) { const l = []; for (const i of nd.inputLanes || []) { const q = d.navCurves[i]; if (q && q.start) l.push(tp(q.start.x, q.start.y)); } for (const i of nd.outputLanes || []) { const q = d.navCurves[i]; if (q && q.end) l.push(tp(q.end.x, q.end.y)); } if (!l.length) break; const lat = l.map(([x, y]) => -(x - a.x) * uy + (y - a.y) * ux), lo = Math.min(...lat), hi = Math.max(...lat), q = tp(nd.x, nd.y), al = (q[0] - a.x) * ux + (q[1] - a.y) * uy; mids.push([a.x + ux * al - uy * (lo + hi) / 2, a.y + uy * al + ux * (lo + hi) / 2]); ns.push(Math.round((hi - lo) / 4.5) + 1); }
+    if (mids.length < 2) continue; const lk = at.get(u[0]) || at.get(u[1]), sh = lk ? [lk.shoulderSpaceLeft, lk.shoulderSpaceRight].filter((v) => v >= 0) : [];
+    DECKS.push({ piece: { startNodeUid: u[0], endNodeUid: u[1] }, line: [a.x, a.y, b.x, b.y], mids, n: Math.max(...ns), sh: sh.length ? Math.max(...sh) : -1 });
+  }
 }
 // Close-up roads from the game's own pieces (2.16.0, see gameroads.mjs). null: no files, the generator's roads stay.
 let GAME_ROADS = null;
@@ -404,13 +428,24 @@ async function readGeojson() {
   log(`geojson done: ${n} features, ${used} used` + (BRIDGES ? `, ${BRIDGE_PIECES} bridge pieces` : ''));
 }
 
+// which country each close-up tile is in (2.17.0, for its painted lines): the plate code, or near a border [code, x, y]
+// for the game's own road nodes there (each knows the countries it's between)
+function countryMarks(size) {
+  const cf = path.join(args.parsed, `${MAP}-countries.json`), nf = path.join(args.parsed, `${MAP}-nodes.json`), out = new Map(); if (!fs.existsSync(cf) || !fs.existsSync(nf)) return out;
+  const code = new Map(readJson(cf).map((c) => [c.id, c.code])), at = new Map();
+  for (const n of readJson(nf)) { const a = n.forwardCountryId || n.backwardCountryId, b = n.backwardCountryId || a; if (!a || a !== b || !code.has(a)) continue; const x = Math.floor(n.x / size), y = Math.floor(n.y / size), k = `${x}_${y}`; let v = at.get(k); if (!v) at.set(k, (v = [])); v.push([code.get(a), Math.round(n.x - x * size), Math.round(n.y - y * size)]); }
+  for (const [k, v] of at) { if (new Set(v.map((e) => e[0])).size === 1) { out.set(k, v[0][0]); continue; } const seen = new Set(); out.set(k, v.filter(([c, x, y]) => { const q = `${c}${Math.floor(x / 60)},${Math.floor(y / 60)}`; if (seen.has(q)) return false; seen.add(q); return true; })); }
+  return out;
+}
 function writeTiles() {
   const index = [];
   LEVELS.forEach((lv, li) => {
     const dir = path.join(OUT, 'tiles', `L${li}`);
     fs.mkdirSync(dir, { recursive: true });
     const keys = [];
+    const cc = li === 0 && MAP !== 'usa' ? countryMarks(lv.size) : null;
     for (const [k, b] of buckets[li]) {
+      if (cc && cc.has(k)) b.k = cc.get(k);
       b.a.sort((x, y) => x[1] - y[1]);
       b.p.sort((x, y) => x[1] - y[1]);
       b.r.sort((x, y) => y[0] - x[0]); // minor roads first, freeways on top
@@ -652,10 +687,12 @@ function deadLanes(ends, uids, nodes) {
       if ((!on && lostOn) || (!from && lostFrom)) { out.add(i); again = true; } }); }
   return out;
 }
+let PF_N = 0;
 function buildPrefabLanes(prefabs, descs, nodes, routing) {
   if (!HAS_PREFAB_LANES) return;
   const conv = PREFAB_CONV;
   let curves = 0, skewed = 0, rbs = 0;
+  const wayCache = new Map(); let arrows = 0;
   const RB = {}, rbCache = new Map(); // roundabouts (2.12.11): "entry_exit" node pair -> [exit number, x, y, x, y, ...] around the ring
   for (const p of prefabs) {
     if (p.hidden) continue;
@@ -675,7 +712,7 @@ function buildPrefabLanes(prefabs, descs, nodes, routing) {
     if (off > 3) { skewed++; continue; } // its road pieces stay drawn instead (keepOrHide)
     // a lane through a crossroads gets no lane lines (they'd criss-cross); ramps and merges do
     const crossing = d.navCurves.length > 2 && (d.semaphores || []).length + (d.signs || []).length > 0 && d.nodes.length >= 3;
-    const dropped = deadLanes(d.navCurves.map((cv) => (cv.start && cv.end ? [tp(cv.start.x, cv.start.y), tp(cv.end.x, cv.end.y)] : null)), (p.nodeUids || []).map(String), nodes);
+    PF_N++; const dropped = deadLanes(d.navCurves.map((cv) => (cv.start && cv.end ? [tp(cv.start.x, cv.start.y), tp(cv.end.x, cv.end.y)] : null)), (p.nodeUids || []).map(String), nodes);
     for (let ci = 0; ci < d.navCurves.length; ci++) {
       const cv = d.navCurves[ci]; if (dropped.has(ci)) continue;
       if (!cv.start || !cv.end) continue;
@@ -683,9 +720,20 @@ function buildPrefabLanes(prefabs, descs, nodes, routing) {
       if (L < 0.5) continue;
       const m0 = tv(dirOf(conv, cv.start.rotation || 0)).map((v) => v * L), m1 = tv(dirOf(conv, cv.end.rotation || 0)).map((v) => v * L);
       const pts = hermite(p0, m0, p1, m1, Math.max(2, Math.min(24, Math.round(L / 6))));
-      addFeature('c', { cls: 1, marks: !crossing }, pts);
+      addFeature('c', { cls: 1, marks: !crossing, pf: PF_N, z0: Math.round((cv.start.z || 0) * 2) / 2, z1: Math.round((cv.end.z || 0) * 2) / 2 }, pts); // pf: which junction, z: height in it (lanes passing over each other don't meet)
       addCurveSegs(pts);
       curves++;
+    }
+    // where each lane coming up to the junction may go (2.18.0), for the arrows painted on the road: only where the lanes
+    // of one way in don't all go the same way. tile.w = [x, y (half metres), heading, directions as in lane guidance]
+    let wi = wayCache.get(p.token); if (!wi) wayCache.set(p.token, (wi = lanesOf(d)));
+    for (const L of wi) {
+      if (L.length < 2 || L.every((l) => l.chars === L[0].chars)) continue;
+      for (const l of L) {
+        const cv = d.navCurves[l.c0]; if (!cv || !cv.start || !l.chars || dropped.has(l.c0)) continue;
+        const [x, y] = tp(cv.start.x, cv.start.y), h = tv(dirOf(conv, cv.start.rotation || 0)), S0 = LEVELS[0].size, tx = Math.floor(x / S0), ty = Math.floor(y / S0), b = buckets[0].get(`${tx}_${ty}`);
+        if (b) { (b.w ||= []).push([Math.round((x - tx * S0) * 2), Math.round((y - ty * S0) * 2), Math.round(Math.atan2(h[1], h[0]) * 180 / Math.PI), l.chars, crossing ? 1 : 0]); arrows++; }
+      }
     }
     let ways = rbCache.get(p.token); if (!ways) rbCache.set(p.token, (ways = roundaboutWays(d)));
     if (ways.length && routing && p.nodeUids && p.nodeUids.length) {
@@ -707,6 +755,7 @@ function buildPrefabLanes(prefabs, descs, nodes, routing) {
   }
   fs.writeFileSync(path.join(OUT, 'rb.json.gz'), zlib.gzipSync(JSON.stringify(RB), { level: 9 }));
   log(`${rbs} ways round roundabouts`);
+  log(`${arrows} lanes with a direction of their own at junctions`);
   log(`${curves} lane curves through junctions and interchanges` + (skewed ? ` (${skewed} pieces whose curves didn't line up with the roads are drawn as roads instead)` : ''));
 }
 
@@ -721,10 +770,8 @@ function branchChar(rad) {
   const c = a <= 12 ? 'T' : a <= 70 ? 'a' : a <= 110 ? 'b' : a <= 160 ? 'c' : 'd';
   return c === 'T' ? c : right ? c : c.toUpperCase();
 }
-function buildLanes(prefabs, descs, routing) {
-  const out = {}; let n = 0;
-  const laneCache = new Map(); // token -> per input node: [{chars, ends:Map(endNode->char)}]
-  const lanesOf = (d) => {
+// a junction piece's ways in: for each of its road nodes the lanes coming in, left to right, each with where it can go
+function lanesOf(d) {
     const endOf = new Map(); d.nodes.forEach((nd, k) => (nd.outputLanes || []).forEach((c) => endOf.set(c, k)));
     const curves = d.navCurves || [];
     // lanes left to right as the driver sees them (a few pieces list them the other way round)
@@ -743,9 +790,12 @@ function buildLanes(prefabs, descs, routing) {
         for (const nx of curves[c].nextLines || []) walk(nx, depth + 1);
       };
       walk(c0, 0);
-      return { chars: [...new Set(ends.values())].sort().join(''), ends };
+      return { c0, chars: [...new Set(ends.values())].sort().join(''), ends };
     }));
-  };
+  }
+function buildLanes(prefabs, descs, routing) {
+  const out = {}; let n = 0;
+  const laneCache = new Map(); // token -> per input node: [{chars, ends:Map(endNode->char)}]
   for (const p of prefabs) {
     if (p.hidden) continue;
     const d = descs.get(p.token); if (!d || !d.nodes || d.nodes.length < 2 || !p.nodeUids) continue;
@@ -815,6 +865,10 @@ for (const { props, pts, shift } of GAME_ROADS || []) {
   addFeature('r', { ...props, onlyL0: true }, simplify(shiftRight(pts, shift), 0.05));
   if (BRIDGES) for (const b of BRIDGES.runs(simplify(pts, 0.05))) { addFeature('g', { ...props, h: b.h }, shiftRight(b.pts, shift)); BRIDGE_PIECES++; }
 }
+for (const d of BRIDGES ? DECKS : []) { // flags 512: lanes both ways in one deck, white edges both sides
+  const [[ax, ay], [bx, by]] = d.mids, [x0, y0, x1, y1] = d.line, L2 = (x1 - x0) ** 2 + (y1 - y0) ** 2, on = (x, y) => { const t = Math.max(0, Math.min(1, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / L2)); return [ax + (bx - ax) * t, ay + (by - ay) * t]; };
+  for (const b of BRIDGES.runs(d.line)) { const p = b.pts; addFeature('g', { cls: 1, lanes: d.n, left: 0, right: d.n, flags: 512, shL: d.sh, shR: d.sh, h: b.h }, [...on(p[0], p[1]), ...on(p[p.length - 2], p[p.length - 1])]); BRIDGE_PIECES++; }
+}
 BRIDGES = null;
 { // buildings (when the unpacker's footprints step has run)
   const fp = path.join(args.gen, `${GAME}-footprints.geojson`);
@@ -835,11 +889,18 @@ log(`${PLACES.shields.length} road signs` + (PLACES.shields.length ? ` (e.g. ${[
 fs.writeFileSync(path.join(OUT, 'places.json'), JSON.stringify(PLACES));
 const tileIndex = writeTiles();
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify({
-  game: GAME, version: 16, appVersion: (() => { try { return JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).version; } catch { return ''; } })(), builtAt: new Date().toISOString(),
+  game: GAME, version: 18, appVersion: (() => { try { return JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).version; } catch { return ''; } })(), builtAt: new Date().toISOString(),
   bounds: Object.fromEntries(Object.entries(bounds).map(([k, v]) => [k, Math.round(v)])),
   levels: tileIndex, ...(GAME_ROADS ? { exactRoads: 1 } : {}), // exactRoads: lanes sit where the game has them, centre gaps are the game's own
 }));
 // road surfaces (map format 14, 2.13.0): all the asphalt round each tile as one shape with its edge lines, plus each
 // two-way road's centre gap (turn lane / median), worked out from the finished tiles (see surfaces.mjs)
-addSurfaces(OUT, log);
+// Each of these reads the finished map from disk, so each runs as its own program (2.17.0): this one still holds the
+// whole game map in memory, and for all of Europe the two together ran a PC with 8 GB out of it.
+//   surfaces: the asphalt; markings: painted lines (map format 17) by each country's rules (web/markings.json);
+//   dryland: land under towns that sit on the background's water
+for (const step of ['surfaces', 'markings', 'dryland']) {
+  const r = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(new URL(`./${step}.mjs`, import.meta.url)), OUT], { stdio: 'inherit' });
+  if (r.status !== 0) { log(`${step}: stopped early (${r.error ? r.error.message : 'code ' + r.status})`); if (step === 'surfaces') process.exit(1); }
+}
 log('done ->', OUT);

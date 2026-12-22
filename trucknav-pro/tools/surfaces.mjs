@@ -155,7 +155,7 @@ function gather(getTile, tx, ty, size, box, offs = null, shifts = null) {
 
 // the app's own test (web/app.js splitsAsRamps): a group of junction lanes where none cross each other is a split or
 // a merge, not a crossroads, even when the map marks it as one
-function splitsAsRamps(list, marks) {
+export function splitsAsRamps(list, marks) {
   const n = list.length, par = Array.from({ length: n }, (_, i) => i), root = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; };
   const ends = (p) => [p[0], p[1], p[p.length - 2], p[p.length - 1]];
   const idx = []; for (let i = 0; i < n; i++) if (!marks[i] && list[i].length >= 4) idx.push(i);
@@ -204,8 +204,8 @@ const toPath = (ring) => ring.map(([x, y]) => ({ X: Math.round(x * SC), Y: Math.
 
 
 // rule 9: each ring resampled every metre and averaged over SMOOTH_SIGMA (Gaussian), then cleaned up
-const SMOOTH_SIGMA = 2.5;
-function smoothOutline(paths) {
+const SMOOTH_SIGMA0 = 2.5;
+export function smoothOutline(paths, SMOOTH_SIGMA = SMOOTH_SIGMA0) {
   const out = [], step = 1, R = Math.ceil(3 * SMOOTH_SIGMA / step), wts = []; let wsum = 0;
   for (let k = -R; k <= R; k++) { const w = Math.exp(-0.5 * (k * step / SMOOTH_SIGMA) ** 2); wts.push(w); wsum += w; }
   for (const ring of paths) {

@@ -8,6 +8,37 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.12 or older, Update refreshes your map
 once (about 10 minutes for a whole map, from the game files you already unpacked) to add the new road surfaces.
 
+## New in 2.18.0
+Run Update. It rebuilds both maps once from the game files you already unpacked: allow about half an hour for each game.
+- **Arrows in the turn lanes** (Detailed roads (beta)). Each turn lane shows where it goes, from the game's own lane data, near
+  the stop line and again further back. In Europe the straight-on lanes get one too. The arrows in your own lanes are drawn on
+  top of the route line.
+- **The route line shows which lanes to be in.** One lane works: the line is in the middle of it. Several work: it's in the
+  middle of them all. It moves over in good time, also for an exit lane you have to stay out of, follows the game's own
+  lanes through every junction, and has a point every 4 m so it bends with the road. In the UK it's on the left.
+- **Painted lines no longer clash.** Lines don't cross or double up, dashes run on evenly from one road piece to the next, and
+  turn-lane tapers join their lines without a gap.
+- **Overpasses with a junction on them are one bridge deck**, so the highway below no longer shows through the middle.
+- **Big motorway interchanges built as one piece are no longer called a roundabout.** The line goes round the real loop ramp, and
+  the card says to leave on the side the loop is on.
+
+## New in 2.17.0
+Run Update. It rebuilds both maps once from the game files you already unpacked. The new lines are worked out for every
+road, so this takes longer than before: allow about half an hour for each game. Turn on **Detailed roads (beta)** in
+Settings to see the lines.
+- **New painted lines.** Lane, centre, edge and stop lines are worked out from the game's own lanes. A ramp and the highway
+  meet in a V that runs on as one long solid line, exit lanes get the short dotted line, turn lanes have their solid and
+  broken yellow pair, and lines stop at the junction.
+- **Painted by each country's rules.** US federal rules in ATS: yellow centre and left edge, 10 ft lines with 30 ft gaps. In
+  ETS2 the national line lengths, widths and colours for Germany, France, the UK, Austria, Italy, Spain, Belgium, Denmark,
+  Sweden, Finland, Norway and Iceland; other countries use the common European pattern.
+- **Real shoulders.** The white line sits at the edge of the lanes and the paved shoulder outside it has the game's width.
+- **Towns stand on land.** The background water no longer covers streets and houses (New Orleans, San Francisco, Seattle).
+- **No more blue patches on the road.** The see-through blue lane shading is gone; the lane arrows on the card show the same.
+  With two junctions close together, the route line now takes the lanes of the first one, not the second.
+- **Roads no longer vanish** at the zoom between the close-up and the regional map (simple roads).
+- Building the map needs less memory.
+
 ## New in 2.16.0
 Run Update. It rebuilds both maps once from the game files you already unpacked (about 10 minutes for ATS and 15 for
 ETS2, sometimes longer on a slow PC), so the new roads show everywhere.

@@ -860,7 +860,7 @@ function stateMsg() {
 }
 const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 function broadcastState() { const m = stateMsg(); for (const c of clients) send(c, 'state', m); }
-function routeMsg() { return nav.route ? { id: nav.route.id, label: nav.label, source: nav.source, coords: nav.route.coords, draw: nav.route.draw, road0: nav.route.road0 || null, totalT: Math.round(nav.route.totalT), maneuvers: nav.route.maneuvers.map((m) => ({ ...m, t: Math.round(nav.route.cumT[m.i] || 0) })), legs: nav.route.legs.map(({ x, y, short }) => ({ x, y, label: short })) } : { id: null }; }
+function routeMsg() { return nav.route ? { id: nav.route.id, label: nav.label, source: nav.source, coords: nav.route.coords, draw: nav.route.draw, ways: nav.route.ways || null, road0: nav.route.road0 || null, totalT: Math.round(nav.route.totalT), maneuvers: nav.route.maneuvers.map((m) => ({ ...m, t: Math.round(nav.route.cumT[m.i] || 0) })), legs: nav.route.legs.map(({ x, y, short }) => ({ x, y, label: short })) } : { id: null }; }
 function broadcastRoute() { const m = routeMsg(); for (const c of clients) send(c, 'route', m); }
 
 // ------------------------------------------------------------------ search
@@ -1139,6 +1139,7 @@ const server = http.createServer(async (req, res) => {
       if (!m) { res.writeHead(404); return res.end(); }
       return serveFile(res, m[2] === undefined ? path.join(NATURE, m[1], 'index.json') : path.join(NATURE, m[1], `N${m[2]}`, `${m[3]}.json.gz`));
     }
+    if (/^\/dry\/(ats|ets2)\.json$/.test(p)) return serveFile(res, path.join(DATA, p.slice(5, -5), 'dry.json.gz')); // land under towns on the background's water (2.17.0)
     if (p.startsWith('/tiles/')) {
       const m = p.match(/^\/tiles\/(ats|ets2)\/L(\d)\/(-?\d+_-?\d+)\.json$/);
       if (!m) { res.writeHead(404); return res.end(); }

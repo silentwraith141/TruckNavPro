@@ -22,6 +22,9 @@ const tests = [
   ['lanetest.mjs', 'One-way roads line up with the junction lanes they run into'],
   ['gameroadstest.mjs', 'Close-up roads from the game\'s own pieces: lanes, centre gaps, lanes added and dropped'],
   ['surfacetest.mjs', 'Overpasses cross square, small roundabouts keep their island'],
+  ['markingtest.mjs', 'Painted lines: lanes, merges, junctions, shoulders, and each country\'s rules'],
+  ['routelinetest.mjs', 'The route line sits in the lanes that go your way'],
+  ['drylandtest.mjs', 'Land under towns, water kept round bridges'],
   ['i18ntest.mjs', 'Every settings text can be translated, in every language'],
 ];
 for (const [f, what] of tests) {

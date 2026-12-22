@@ -233,6 +233,10 @@ export function buildRoute(md, router, states, dest) {
         type = 'keep'; mod = sideOf(main, main.angle > delta ? 'left' : 'right'); leaving = true; // we take the branch off the main road
       }
     }
+    // a loop ramp inside an interchange that's one piece (2.18.0): much longer than the straight line across, and you come out
+    // to the left: so it went three quarters of the way round to the right, and that's the side you leave on (and mirrored)
+    { const L = cumD[i + 1] - cumD[i], c = Math.hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]), net = norm(routeBearing(i + 1, 3, 40) - routeBearing(i, -40, -3));
+      if (c > 100 && L > 400 && L > c * 1.6 && L < 2000 && Math.abs(net) > 45 && Math.abs(net) < 135) { type = vin >= 20 ? 'exit' : 'ramp'; mod = net < 0 ? 'right' : 'left'; } }
     maneuvers.push({ i, d: cumD[i], type, mod, x: Math.round(xs[i]), y: Math.round(ys[i]), angle: Math.round(delta), ...(leaving ? { leave: true } : {}) });
   }
   // roundabouts (2.12.11, maps that know them): one prompt as you come to the ring, "take the 2nd exit", and nothing else
@@ -294,7 +298,8 @@ export function buildRoute(md, router, states, dest) {
     const st = states[i], opts = [];
     for (let e = md.off[st]; e < md.off[st + 1]; e++) { const tn = md.to[e] >> 1, ce = Math.hypot(md.x[tn] - xs[i], md.y[tn] - ys[i]); if (ce >= 1) opts.push({ L: md.dist[e], k: md.dist[e] / ce, c: ce, x: md.x[tn], y: md.y[tn] }); }
     // (a U-turn inside an ordinary junction also goes a long way round, but comes out a few metres from where you came in)
-    const isRb = opts.length >= 3 && opts.some((o) => o.k >= 1.8 && o.c >= 15);
+    // (nor is a whole motorway interchange in one piece, with its loop ramps: its ways out are hundreds of metres apart (2.18.0))
+    const isRb = opts.length >= 3 && opts.some((o) => o.k >= 1.8 && o.c >= 15) && !opts.some((o) => o.c > 250);
     // a roundabout's direction: its ways out, from the nearest round to the farthest, step round its middle that way
     let want = 0;
     if (isRb) {
@@ -405,6 +410,9 @@ export function buildRoute(md, router, states, dest) {
     }
     if (best) m.lanes = best;
   }
+  // the lanes at every junction on the way (2.18.0), turns and straight on alike: [node, lanes], for
+  // the line on the map, so it's out of an exit-only lane before the exit
+  const ways = []; if (md.lanes && md.lanes.size) for (let k = 0; k < n - 1; k++) { const l = md.lanes.get(`${nodes[k]}_${nodes[k + 1]}`); if (l && l.includes('>')) ways.push([k, l]); }
   merged.push({ i: n - 1, d: cumD[n - 1], type: 'arrive', mod: '', x: Math.round(xs[n - 1]), y: Math.round(ys[n - 1]), angle: 0 });
 
   const coords = [];
@@ -412,7 +420,7 @@ export function buildRoute(md, router, states, dest) {
   const draw = smoothLine(md, nodes, xs, ys, arcs, new Set(ferries.flatMap(([a, b]) => Array.from({ length: b - a }, (_, k) => a + k))));
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    dest, nodes, xs, ys, cumD, cumT, speed, maneuvers: merged, coords, draw, road0,
+    dest, nodes, xs, ys, cumD, cumT, speed, maneuvers: merged, ways, coords, draw, road0,
     totalD: cumD[n - 1], totalT: cumT[n - 1],
     progressIdx: 0, offCount: 0,
   };
