@@ -919,5 +919,7 @@
  "Take the train to {x}",
  "Free",
  "fully rested after",
- "+{t} of rest"
+ "+{t} of rest",
+ "From your game save at {x}, plus your payments since then. The game saves by itself every few minutes.",
+ "Tap the screen once to turn the voice on"
 ]

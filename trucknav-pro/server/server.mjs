@@ -837,7 +837,8 @@ const voiceFile = path.join(STORE_HOME, 'voice-screen.json');
 let voiceDid = null; try { voiceDid = JSON.parse(fs.readFileSync(voiceFile, 'utf8')).did || null; } catch {}
 function voiceScreen() {
   const list = [...screens.values()]; if (!list.length) return null;
-  const pick = (arr) => arr.sort((a, b) => (b.active - a.active) || (b.at - a.at))[0];
+  // 2.20.0: a window that can't talk (never tapped, or a second one still on its start screen) only when there's no other
+  const pick = (arr) => arr.sort((a, b) => ((b.ready !== false) - (a.ready !== false)) || (b.active - a.active) || (b.at - a.at))[0];
   const chosen = voiceDid ? list.filter((s) => s.did === voiceDid) : [];
   return (chosen.length ? pick(chosen) : pick(list)).cid; // the chosen device (its last used window), else the screen used last
 }
@@ -996,6 +997,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const b = await readBody(req);
         if (b.active && screens.has(b.active)) screens.get(b.active).active = Date.now();
+        if (b.state && screens.has(b.state)) { const s = screens.get(b.state), ok = !!b.ready; if (s.ready !== ok) { if (!ok) log(`${s.label}: the voice waits for a tap on the screen`); else if (s.ready === false) log(`${s.label}: the voice is ready`); s.ready = ok; } }
         if ('did' in b) { voiceDid = b.did || null; try { fs.mkdirSync(STORE_HOME, { recursive: true }); fs.writeFileSync(voiceFile, JSON.stringify({ did: voiceDid })); } catch {} log(`directions spoken on: ${voiceDid ? ([...screens.values()].find((s) => s.did === voiceDid) || {}).label || 'chosen screen' : 'the screen used last'}`); }
         broadcastState();
       }
@@ -1039,7 +1041,7 @@ const server = http.createServer(async (req, res) => {
       res.write('retry: 2000\n\n');
       clients.add(res);
       { const cid = String(url.searchParams.get('cid') || '').slice(0, 40), did = String(url.searchParams.get('did') || '').slice(0, 40);
-        if (cid) { if (!screens.has(cid)) log(`screen connected: ${String(url.searchParams.get('label') || 'Screen').slice(0, 60)}`); screens.set(cid, { cid, did, label: String(url.searchParams.get('label') || 'Screen').slice(0, 60), at: Date.now(), active: 0, res }); req.on('close', () => { if (screens.get(cid) && screens.get(cid).res === res) screens.delete(cid); }); } }
+        if (cid) { if (!screens.has(cid)) log(`screen connected: ${String(url.searchParams.get('label') || 'Screen').slice(0, 60)}`); screens.set(cid, { cid, did, label: String(url.searchParams.get('label') || 'Screen').slice(0, 60), at: Date.now(), active: 0, ready: false, res }); req.on('close', () => { if (screens.get(cid) && screens.get(cid).res === res) screens.delete(cid); }); } }
       send(res, 'route', routeMsg());
       send(res, 'state', stateMsg());
       req.on('close', () => clients.delete(res));
@@ -1209,6 +1211,12 @@ function openWindowOnPC() {
     if (fresh) return;
   }
   if (!cfg.openBrowser) return;
+  // 2.20.0: a window from before a restart comes back by itself within 2 seconds, and Setup opens one after an update. With
+  // ours on top there were two, one behind the other, and the hidden one could be the one that talks: look first
+  setTimeout(() => { if ([...screens.values()].some((s) => /^PC/.test(s.label))) { log('the TruckNav Pro window is already open'); return; } showWindow(); }, 3500);
+}
+function showWindow() {
+  if (process.platform !== 'win32') return;
   const lnk = path.join(STORE_HOME, 'TruckNav Pro window.lnk');
   // explorer.exe opens it as you (not as administrator), even when the helper started TruckNav Pro
   if (fs.existsSync(lnk)) spawn('explorer.exe', [lnk], { detached: true, stdio: 'ignore' }).unref();
@@ -1236,7 +1244,7 @@ server.on('error', async (e) => {
     || await fetch(`http://127.0.0.1:${PORT}/`, { signal: AbortSignal.timeout(1500) }).then((r) => r.text()).then((t) => (/<title>\s*TruckNav Pro/i.test(t) ? { app: 'TruckNav Pro', version: 'older' } : null)).catch(() => null);
   if (other && other.app === 'TruckNav Pro' && other.version === APP_VERSION) {
     log(`TruckNav Pro ${APP_VERSION} is already running (another window, maybe minimized). Using that one.`);
-    openWindowOnPC(); setTimeout(() => process.exit(0), 1500); return;
+    showWindow(); setTimeout(() => process.exit(0), 1500); return;
   }
   if (listenTries > 12) { log(`port ${PORT} is still busy. Close the other TruckNav Pro window (or restart the PC) and try again.`); process.exit(1); }
   if (listenTries === 1) {

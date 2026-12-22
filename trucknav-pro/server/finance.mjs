@@ -212,7 +212,7 @@ export function createFinance({ home, log, sim, place = (t) => t, testDirs = nul
     const own = b.entries.slice(-12).map((e) => ({ k: e.k, label: KINDS[e.k].label, a: e.a, n: e.n, gt: e.gt, t: e.t }));
     const trips = (b.trips || []).slice(-12).map((q) => ({ k: 'crew', label: 'Hired driver', a: Math.round(q.r - q.c), n: [q.f, q.t].filter(Boolean).map(place).join(' → '), gt: (q.d + 1) * DAY - 1, t: q.at }));
     cache = {
-      balance, src, pending, saveNote: sv.note || (process.platform === 'win32' ? 'nosave' : 'nowin'), sample: !!sim, hired: b.hired || 0, crew: { ...crew, net: crew.income - crew.costs },
+      balance, src, pending, saveAt: b.save ? b.save.mtime : null, saveNote: sv.note || (process.platform === 'win32' ? 'nosave' : 'nowin'), sample: !!sim, hired: b.hired || 0, crew: { ...crew, net: crew.income - crew.costs },
       week: { income, expenses, net: income - expenses, deliveries, byKind },
       days: days.map((d) => ({ income: d.income, expenses: d.expenses, wd: ((d.day % 7) + 7) % 7 })),
       recent: [...own, ...trips].sort((x, y) => x.t - y.t).slice(-14).reverse(),

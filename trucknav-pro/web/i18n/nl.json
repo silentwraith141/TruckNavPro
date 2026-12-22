@@ -920,5 +920,7 @@
  "Take the train to {x}": "Neem de trein naar {x}",
  "Free": "Gratis",
  "fully rested after": "daarna uitgerust",
- "+{t} of rest": "+{t} rust"
+ "+{t} of rest": "+{t} rust",
+ "From your game save at {x}, plus your payments since then. The game saves by itself every few minutes.": "Uit je opgeslagen spel van {x}, plus je betalingen sindsdien. Het spel slaat om de paar minuten zelf op.",
+ "Tap the screen once to turn the voice on": "Tik één keer op het scherm om de stem aan te zetten"
 }

@@ -920,5 +920,7 @@
  "Take the train to {x}": "Wjedź na pociąg do {x}",
  "Free": "Bezpłatnie",
  "fully rested after": "potem pełny wypoczynek",
- "+{t} of rest": "+{t} odpoczynku"
+ "+{t} of rest": "+{t} odpoczynku",
+ "From your game save at {x}, plus your payments since then. The game saves by itself every few minutes.": "Z twojego zapisu z {x} plus późniejsze płatności. Gra zapisuje się sama co kilka minut.",
+ "Tap the screen once to turn the voice on": "Dotknij ekranu raz, aby włączyć głos"
 }

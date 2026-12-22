@@ -188,6 +188,16 @@ function screenLabel() {
 }
 let activeSent = 0;
 addEventListener('pointerdown', () => { if (Date.now() - activeSent > 4000) { activeSent = Date.now(); fetch('/api/screens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: S.cid }) }).catch(() => {}); } }, { capture: true, passive: true });
+// Can this screen talk? (2.20.0) A browser keeps a page silent until it's tapped once, and with the start screen closing by
+// itself that tap may never come: the voice was on, and nothing was said. Now it says so on the map, and the PC app is told,
+// so a screen that can talk is preferred over one that can't (or a second window still on its start screen).
+S.canTalk = null;
+function setCanTalk(ok) {
+  if (S.canTalk === ok) return; const missed = S.canTalk === false || S.voiceMissed; S.canTalk = ok; S.voiceMissed = !ok; tellVoice(); renderWarnings();
+  if (ok && missed && speaksHere()) setTimeout(() => runAction('repeat'), 300); // what was said to nobody: the next turn once more
+}
+function tellVoice() { fetch('/api/screens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: S.cid, ready: !!S.started && S.canTalk !== false }) }).catch(() => {}); }
+const watchVoice = (u) => { u.addEventListener('error', (e) => { if (e.error === 'not-allowed') setCanTalk(false); }); u.addEventListener('start', () => setCanTalk(true)); };
 const speaksHere = () => !S.voiceCid || S.voiceCid === S.cid;
 function say(text, priority = false, here = false, prompt = false) {
   if (!P().voiceNav || !voiceReady || !('speechSynthesis' in window)) return;
@@ -207,7 +217,7 @@ function say(text, priority = false, here = false, prompt = false) {
   for (const [t, lang] of parts) {
     const u = new SpeechSynthesisUtterance(t), fv = lang ? foreignVoice(lang) : null;
     if (fv) { u.voice = fv; u.lang = fv.lang; } else if (v) { u.voice = v; u.lang = v.lang; } else u.lang = voiceLang() === 'en' ? 'en-US' : voiceLang();
-    speechSynthesis.speak(u); last = u;
+    watchVoice(u); speechSynthesis.speak(u); last = u;
   }
   if (prompt && last) { S.promptUntil = now + 1500 + text.length * 90; last.onend = () => { S.promptUntil = 0; }; }
 }
@@ -340,6 +350,7 @@ function connect() {
   es.addEventListener('state', (e) => onState(JSON.parse(e.data)));
   es.addEventListener('ctl', (e) => { try { runAction(JSON.parse(e.data).action); } catch {} });
   es.addEventListener('route', (e) => onRoute(JSON.parse(e.data)));
+  es.onopen = () => tellVoice();
   es.onerror = () => showStatus('Connecting to TruckNav Pro…', 'Make sure the window on your PC is open and you are on the same Wi-Fi.');
 }
 // Keep each turn on the card a little after you reach it (2.12.3), so the next turn is only shown and said once you're
@@ -569,6 +580,7 @@ function updateDrive() {
 
 function warnings() {
   const t = S.t, out = [];
+  if (S.started && S.canTalk === false && P().voiceNav && speaksHere()) out.push({ id: 'voice', text: 'Tap the screen once to turn the voice on' });
   if (!t || !t.ok || !t.trip) return out;
   const tr = t.trip, fuelPct = tr.fuelCap ? tr.fuel / tr.fuelCap : 1;
   const lowFuel = fuelPct < 0.15, lowRest = tr.restStop != null && tr.restStop < 60;
@@ -600,7 +612,7 @@ function warnings() {
 function renderWarnings() {
   const box = $('warnings'), list = S.tab === 'drive' ? warnings() : [];
   S.warnActs = {};
-  const html = list.map((w) => { if (w.act) S.warnActs[w.id] = w.act; return `<div class="warn${w.red ? ' red' : ''}${S.warnOpen.has(w.id) ? ' open' : ''}" data-w="${w.id}">${icon(w.id === 'weigh' ? 'scale' : w.id === 'sleepplan' ? 'bed' : w.id === 'fuelplan' ? 'fuel' : 'triangle-alert', 20)}<span>${esc(w.text)}</span>${w.act ? `<button class="warn-act" data-act="${w.id}">${esc(w.act.label)}</button>` : ''}</div>`; }).join('');
+  const html = list.map((w) => { if (w.act) S.warnActs[w.id] = w.act; return `<div class="warn${w.red ? ' red' : ''}${S.warnOpen.has(w.id) ? ' open' : ''}" data-w="${w.id}">${icon(w.id === 'weigh' ? 'scale' : w.id === 'sleepplan' ? 'bed' : w.id === 'fuelplan' ? 'fuel' : w.id === 'voice' ? 'volume-x' : 'triangle-alert', 20)}<span>${esc(w.text)}</span>${w.act ? `<button class="warn-act" data-act="${w.id}">${esc(w.act.label)}</button>` : ''}</div>`; }).join('');
   if (html !== box._html) { box._html = html; box.innerHTML = html; } // same warnings: leave the buttons alone so taps land
 }
 $('ext-set').onclick = async () => {
@@ -2969,14 +2981,17 @@ $('zoom-auto').onclick = () => { S.zoomHold = null; S.userZoom = 0; updateDrive(
 $('recenter').onclick = () => { S.follow = true; S.overview = false; S.userZoom = 0; updateDrive(); S.dirty = true; };
 
 $('splash-logo').innerHTML = icon('navigation', 48);
-const unlockVoice = () => { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceReady = true; speechSynthesis.getVoices(); } };
+const unlockVoice = () => { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; watchVoice(u); speechSynthesis.speak(u); voiceReady = true; speechSynthesis.getVoices(); } };
 async function startNav(auto = false) {
   if (S.started) return;
   $('splash').classList.add('hidden'); S.started = true;
   unlockVoice();
   // closed by itself (you drove off): some browsers only let a page talk after a tap, so the first tap or key anywhere
   // also wakes the voice up
-  if (auto) { const wake = () => { unlockVoice(); window.removeEventListener('pointerdown', wake, true); window.removeEventListener('keydown', wake, true); }; window.addEventListener('pointerdown', wake, true); window.addEventListener('keydown', wake, true); }
+  tellVoice();
+  // 'click' too: a finger going down doesn't count as a tap yet for the browser, only letting go does (2.20.0)
+  let woke = false; const wake = (e) => { if (S.canTalk !== false && (woke || !auto)) return; woke = e.type !== 'pointerdown'; if (S.canTalk === false) S.canTalk = null; unlockVoice(); renderWarnings(); };
+  for (const k of ['pointerdown', 'click', 'keydown']) window.addEventListener(k, wake, true);
   try { if ('wakeLock' in navigator) { const lock = async () => { try { await navigator.wakeLock.request('screen'); } catch {} }; await lock(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && lock()); } } catch {}
   if (S.route && S.nav) say(`Route to ${S.nav.label}`, true);
 }

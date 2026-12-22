@@ -21,6 +21,10 @@ Run Update. It cleans up your maps: about 3 to 6 minutes for each game, not a fu
   street. After half a minute in there it planned a new way every few seconds.
 - **Leaving a lot or a yard.** The route starts at the street the game sends you to, without a detour to one side and a U-turn. And
   when you drive out the other way, it notices that you're following the route backwards and plans a new one.
+- **Voice that stayed silent.** The browser keeps a page quiet until it's tapped once, and the start screen now closes by itself. When
+  that happens the map says **Tap the screen once to turn the voice on**, and after the tap you hear the next turn.
+- **Never two windows after an update.** The app checks for an open window first. With two, the hidden one could be the one that talked.
+- **Company** shows the time of the game save the balance comes from.
 
 ## New in 2.19.0
 - **Log Book.** A new screen and home panel that look like a driver's daily log, made easy to read: the 24-hour grid with Off duty,
