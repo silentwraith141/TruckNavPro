@@ -279,7 +279,7 @@
     const onRoute = n && n.jobRoute;
     const total = onRoute ? n.totalD : 0, done = total ? Math.max(0, Math.min(100, Math.round((1 - n.remainD / total) * 100))) : 0;
     const mass = imperial() ? `${Math.round(job.mass * 2.20462).toLocaleString('en-US')}<span class="u">lb</span>` : `${(job.mass / 1000).toFixed(1)}<span class="u">t</span>`;
-    const late = left != null && left < 0, tight = !late && onRoute && left != null && n.remainT * (t.scale >= 8 ? t.scale : 20) > left * 0.9;
+    const late = left != null && left < 0, tight = !late && onRoute && left != null && (n.remainT * (t.scale >= 8 ? t.scale : 20) + (n.ferryMin || 0) * 60) > left * 0.9;
     box.innerHTML = `<div class="cj-hd">${icon('box', 18)}<span>${job.special ? 'Special transport' : 'Current job'}</span><b class="cj-pay">${S.game === 'ets2' ? '€' : '$'}${Number(job.income || 0).toLocaleString('en-US')}</b></div>
       <div class="cj-route">
         <div class="end"><b>${esc(job.srcCity || '—')}</b><small>${esc(job.srcComp || '')}</small></div>

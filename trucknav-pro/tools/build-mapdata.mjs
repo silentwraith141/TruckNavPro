@@ -753,6 +753,7 @@ function buildPrefabLanes(prefabs, descs, nodes, routing) {
       }
     }
   }
+  fs.rmSync(path.join(OUT, 'ferries.json'), { force: true }); // made anew from this build's game files when the map loads
   fs.writeFileSync(path.join(OUT, 'rb.json.gz'), zlib.gzipSync(JSON.stringify(RB), { level: 9 }));
   log(`${rbs} ways round roundabouts`);
   log(`${arrows} lanes with a direction of their own at junctions`);

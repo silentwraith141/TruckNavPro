@@ -24,9 +24,10 @@
     }
     // sleep: will the rest timer run out before you arrive (game time)?
     if (SET.sleepPlan && n && !n.arrived && tr.restStop != null && tr.restStop > 0) {
-      const arriveMin = n.remainT * gs / 60;
+      // up to the next ferry only (2.20.0): the crossing gives the hours back, what's after it counts from there
+      const sea = n.ferries && n.ferries[0], upTo = sea ? sea.t : n.remainT, arriveMin = upTo * gs / 60;
       if (tr.restStop < arriveMin) {
-        const rest = ((ahead && ahead.rest) || []).filter((r) => r.t != null && r.t * gs / 60 < tr.restStop - 10);
+        const rest = ((ahead && ahead.rest) || []).filter((r) => r.t != null && r.t <= upTo && r.t * gs / 60 < tr.restStop - 10);
         const pick = rest.length ? rest[rest.length - 1] : null; // the furthest truck stop you can reach in time
         out.push({ id: 'sleepplan',
           text: pick ? tr_('Sleep needed before you arrive · truck stop in {d}', { d: distStr(pick.dist) }) : tr_('Sleep needed in {t}, before you arrive', { t: hmStr(tr.restStop * 60) }),

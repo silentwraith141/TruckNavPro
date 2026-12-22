@@ -915,5 +915,10 @@
  "drivers, repairs or purchases": "chauffeurs, reparaties of aankopen",
  "Live from the game.": "Live uit het spel.",
  "Your last save could not be read. Save once more in the game, or type the balance in below.": "Je laatste opslag kon niet worden gelezen. Sla nog eens op in het spel of vul hieronder het saldo in.",
- "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.": "Nog geen opslag gevonden. Sla één keer op in het spel (F6 is snel opslaan) of vul hieronder het saldo in."
+ "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.": "Nog geen opslag gevonden. Sla één keer op in het spel (F6 is snel opslaan) of vul hieronder het saldo in.",
+ "Take the train": "Neem de trein",
+ "Take the train to {x}": "Neem de trein naar {x}",
+ "Free": "Gratis",
+ "fully rested after": "daarna uitgerust",
+ "+{t} of rest": "+{t} rust"
 }

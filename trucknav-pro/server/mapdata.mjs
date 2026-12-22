@@ -35,6 +35,7 @@ export class MapData {
     // roundabouts (maps from 2.12.11): "entry_exit" node pair -> [exit number, x, y, x, y, ...] around the ring
     this.rb = new Map();
     try { const f = path.join(dir, 'rb.json.gz'); if (fs.existsSync(f)) this.rb = new Map(Object.entries(JSON.parse(zlib.gunzipSync(fs.readFileSync(f)).toString('utf8')))); } catch {}
+    this.ports = loadPorts(dir, this.game);
     this.companyByKey = new Map();
     for (const c of this.places.companies) this.companyByKey.set(`${c.t}@${c.city}`, c);
     this.cityByToken = new Map(this.places.cities.map((c) => [c.token ?? c.t, c]));
@@ -66,6 +67,20 @@ export class MapData {
     const gx = Math.floor(x / 200), gy = Math.floor(y / 200);
     for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++) for (const s of this.shieldGrid.get(`${i}_${j}`) || []) { const d = (s[0] - x) ** 2 + (s[1] - y) ** 2; if (d < bd) { bd = d; best = s[2]; } }
     return best;
+  }
+
+  // the ferry (or train) from the port nearest (x0, y0) to the one nearest (x1, y1): { from, to, price, min, train }, or null
+  crossing(x0, y0, x1, y1, r = 900) {
+    let best = null, bd = r;
+    for (const p of this.ports) { const a = Math.hypot(p.x - x0, p.y - y0); if (a >= bd) continue; for (const c of p.to) { const d = Math.max(a, Math.hypot(c.x - x1, c.y - y1)); if (d < bd) { bd = d; best = { from: p.n, to: c.n, price: c.price, min: c.min, train: p.train }; } } }
+    return best;
+  }
+  // the port a map icon stands for, with every crossing from there
+  portNear(x, y, r = 400) {
+    let best = null, bd = r;
+    for (const p of this.ports) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; } }
+    if (!best) return null; // a big port has a quay for each boat, side by side: together they're one port
+    return { n: best.n, to: this.ports.filter((p) => p === best || (p.n === best.n && !p.train === !best.train && Math.hypot(p.x - best.x, p.y - best.y) < 600)).flatMap((p) => p.to) };
   }
 
   buildGrid() {
@@ -105,6 +120,20 @@ export class MapData {
     }
     return -1;
   }
+}
+
+// Ferry and train crossings with the game's own price and time (2.20.0). A map built before 2.20.0 has no ferries.json:
+// it's made from the unpacked game files, which stay on the PC after a map build. Without either there's just no detail.
+export function loadPorts(dir, game) {
+  const file = path.join(dir, 'ferries.json');
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  const src = path.join(dir, '..', '..', 'work', game, 'parsed', game === 'ets2' ? 'europe-ferries.json' : 'usa-ferries.json');
+  let ports; try { ports = portsFrom(JSON.parse(fs.readFileSync(src, 'utf8'))); } catch { return []; }
+  try { fs.writeFileSync(file, JSON.stringify(ports)); } catch {}
+  return ports;
+}
+export function portsFrom(list) {
+  return list.map((p) => ({ n: p.name, x: Math.round(p.x), y: Math.round(p.y), train: !!p.train, to: (p.connections || []).map((c) => ({ n: c.name, x: Math.round(c.x), y: Math.round(c.y), price: c.price || 0, min: c.time || 0 })) })).filter((p) => p.to.length);
 }
 
 // Road sign icon -> road name. The game names these icons after the road ("i_70", "us63", "mo_740", "e45", "a1"...).

@@ -106,6 +106,10 @@ body.cp #nextstop { bottom: calc(74px + var(--safe-b)); }
 
 #pin { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + var(--ns-h, 0px) + var(--safe-b)); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 300px; }
 #pin-t { font-weight: 700; }
+#pin-sea { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; font-size: .95rem; }
+#pin-sea div { display: flex; justify-content: space-between; gap: 18px; }
+#pin-sea span { color: var(--muted); white-space: nowrap; }
+#m-sea { font-size: 1rem; font-weight: 600; margin-top: 3px; }
 .pin-btns { display: flex; gap: 8px; }
 
 /* ---------- tabs ---------- */

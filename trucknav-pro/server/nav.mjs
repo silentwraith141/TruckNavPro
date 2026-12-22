@@ -50,6 +50,7 @@ export function ringAt(md, s0) {
   return found;
 }
 
+const BOARD_SEC = 15; // real seconds a crossing takes: the game's own menu
 export function buildRoute(md, router, states, dest) {
   const n = states.length;
   const nodes = states.map((s) => s >> 1);
@@ -69,6 +70,17 @@ export function buildRoute(md, router, states, dest) {
     }
   }
   speed[0] = speed[1] || 15;
+  // Crossings (2.20.0): the game skips a ferry at once, for you it takes the time of a menu, while its clock jumps hours
+  // ahead. They counted as a quarter of an hour of driving, so both arrival times were wrong on every ferry route.
+  const crossings = new Map(); // board index -> { price, min, train, to }
+  if (md.crossing) for (let i = 1; i < n; i++) if (ferryIn[i] && !ferryIn[i - 1]) {
+    let b = i; while (b + 1 < n && ferryIn[b + 1]) b++;
+    const c = md.crossing(xs[i - 1], ys[i - 1], xs[b], ys[b]); if (!c || !c.min) continue;
+    crossings.set(i - 1, c);
+    const cut = cumT[b] - cumT[i - 1] - BOARD_SEC, from = cumT[i - 1]; if (cut <= 0) continue;
+    for (let q = i; q <= b; q++) cumT[q] = from + BOARD_SEC * (cumD[q] - cumD[i - 1]) / ((cumD[b] - cumD[i - 1]) || 1);
+    for (let q = b + 1; q < n; q++) cumT[q] -= cut;
+  }
 
   // point at distance `off` along the path from index i (negative = backward)
   const pointAlong = (i, off) => {
@@ -323,7 +335,7 @@ export function buildRoute(md, router, states, dest) {
     // where it goes: the town at the far port
     let to = null, bd = 12000;
     for (const c of (md.places && md.places.cities) || []) { const d = Math.hypot(c.x - xs[b], c.y - ys[b]); if (d < bd) { bd = d; to = c.n; } }
-    maneuvers.push({ i: a, d: cumD[a], type: 'ferry', mod: '', to, mins: Math.round((cumT[b] - cumT[a]) / 60), x: Math.round(xs[a]), y: Math.round(ys[a]), angle: 0, land: { i: b, x: Math.round(xs[b]), y: Math.round(ys[b]) } });
+    maneuvers.push({ i: a, d: cumD[a], type: 'ferry', mod: '', to, mins: Math.round((cumT[b] - cumT[a]) / 60), x: Math.round(xs[a]), y: Math.round(ys[a]), angle: 0, ...(crossings.has(a) ? { price: crossings.get(a).price, gmin: crossings.get(a).min, train: crossings.get(a).train } : {}), land: { i: b, x: Math.round(xs[b]), y: Math.round(ys[b]) } });
   }
   maneuvers.sort((a, b) => a.d - b.d);
   // merge maneuvers that are too close together (inside one big intersection); a roundabout always stays
@@ -483,6 +495,12 @@ export function routeTrack(route) {
 // 2.13.4: onto the road's real curves (routeTrack), so the distance to the next turn and the distance off the route are
 // right on bends too. It stays with the stretch you're driving: a later part of the route that passes close by
 // (a loop, a ramp back under the road, a yard next to the street) only wins when you're clearly on it.
+// the ferries still ahead (2.20.0): seconds of driving until you board, the game minutes the crossing takes, what it costs
+export function crossingsAhead(route, p) {
+  const along = p ? p.along : 0, t = p ? route.totalT - p.remainT : 0;
+  return route.maneuvers.filter((m) => m.type === 'ferry' && m.gmin && m.land && along < route.cumD[m.land.i] - 5)
+    .map((m) => ({ d: m.d, t: Math.max(0, Math.round(route.cumT[m.i] - t)), min: m.gmin, price: m.price, to: m.to, train: m.train }));
+}
 export function trackProgress(route, x, y) {
   const { cumD, cumT } = route;
   const n = route.xs.length;

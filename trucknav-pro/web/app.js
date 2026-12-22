@@ -56,7 +56,18 @@ const speedNum = (ms) => Math.round(imperial() ? ms * 2.23694 : ms * 3.6);
 const hmParts = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return { h: Math.floor(m / 60), m: m % 60 }; };
 const hmStr = (sec) => { const p = hmParts(sec); return p.h ? `${p.h} h ${String(p.m).padStart(2, '0')} m` : `${p.m} min`; };
 const gameScale = () => { const sc = S.t && S.t.scale; return sc >= 8 ? sc : (S.game === 'ets2' ? 19 : 20); };
-const etaSec = (realSec) => (SET.routeTime === 'game' ? realSec * gameScale() : realSec);
+// Ferries (2.20.0): the game's clock jumps ahead by the crossing, yours doesn't. `ferryMin` = game minutes of the crossings still to come.
+const gameMin = (x) => x.remainT * gameScale() / 60 + (x.ferryMin || 0);
+const etaSec = (realSec, ferryMin = 0) => (SET.routeTime === 'game' ? realSec * gameScale() + ferryMin * 60 : realSec);
+// a crossing in a few words: "€1,521 · 11 h 30 m · you arrive fully rested". Each minute aboard gives a minute of driving back.
+const FULL_REST = { ats: 840, ets2: 660 };
+function ferryInfo(f, secToBoard) {
+  const tw = (s, v) => (window.t ? window.t(s, v) : s.replace(/\{(\w+)\}/g, (_, k) => v[k]));
+  const out = [f.price > 0 ? (S.game === 'ets2' ? '€' : '$') + f.price.toLocaleString('en-US') : tw('Free'), hmStr(f.min * 60)];
+  const left = S.t && S.t.trip && S.t.trip.restStop;
+  if (secToBoard != null && left != null) { const at = left - secToBoard * gameScale() / 60; if (at > 0) out.push(at + f.min >= FULL_REST[S.game === 'ets2' ? 'ets2' : 'ats'] ? tw('fully rested after') : tw('+{t} of rest', { t: hmStr(f.min * 60) })); }
+  return out.join(' · ');
+}
 function gameClock(min) { min = Math.round(min) % 1440; let h = Math.floor(min / 60); const mi = String(min % 60).padStart(2, '0'); if (!imperial()) return `${String(h).padStart(2, '0')}:${mi}`; const ap = h < 12 ? 'AM' : 'PM'; h %= 12; return `${h || 12}:${mi} ${ap}`; }
 function clock(date) { let h = date.getHours(); const mi = String(date.getMinutes()).padStart(2, '0'); if (!imperial()) return `${String(h).padStart(2, '0')}:${mi}`; const ap = h < 12 ? 'AM' : 'PM'; h %= 12; return `${h || 12}:${mi} ${ap}`; }
 function spokenDist(m) {
@@ -93,7 +104,7 @@ function maneuverText(m, label, spoken = false) {
     case 'exit': if (m.exit && SET.exitNumbers !== false) return exitText(m, spoken); return `Take the exit on the ${side}` + (road ? ` to ${road}` : '');
     case 'ramp': return `Take the ramp on the ${side}` + (road ? ` onto ${road}` : '');
     case 'uturn': return 'Make a U-turn';
-    case 'ferry': return `Take the ferry${m.to ? ` to ${m.to}` : ''}`;
+    case 'ferry': return `Take the ${m.train ? 'train' : 'ferry'}${m.to ? ` to ${m.to}` : ''}`;
     case 'roundabout': return (ORD[m.exitNo] ? `At the roundabout, take the ${ORD[m.exitNo]} exit` : side === 'right' || side === 'left' ? `At the roundabout, turn ${side}` : 'Go through the roundabout') + onto;
     case 'straight': return 'Continue straight' + onto;
     case 'stop': return `Stop at ${m.label || 'waypoint'}`;
@@ -362,7 +373,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.19.0';
+const PAGE_VER = '2.20.0';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -433,7 +444,7 @@ function renderTurnList() {
   $('tl-sum').textContent = `${list.filter((m) => m.type !== 'arrive').length} left`;
   const info = (m) => {
     const sec = Math.max(0, (m.t ?? 0) - elapsedT), d = dist(m.d - along);
-    return [`${d.v} ${d.u}`, SET.routeTime === 'game' ? hmStr(sec * gameScale()) : clock(new Date(Date.now() + sec * 1000))];
+    return [`${d.v} ${d.u}`, SET.routeTime === 'game' ? hmStr(etaSec(sec, (n.ferries || []).reduce((q, f) => q + (f.d < m.d ? f.min : 0), 0))) : clock(new Date(Date.now() + sec * 1000))];
   };
   // rows are only rebuilt when the set of turns changes; otherwise just their numbers update (taps never get lost)
   const key = r.id + '|' + list.map((m) => `${m.x},${m.y}`).join(';');
@@ -448,7 +459,7 @@ function renderTurnList() {
   const rows = body.querySelectorAll('.tl-row');
   list.forEach((m, k) => {
     const row = rows[k]; if (!row) return;
-    const [d, when] = info(m);
+    let [d, when] = info(m); { const f = m.type === 'ferry' && (n.ferries || []).find((q) => q.d === m.d); if (f) d += ` · ${ferryInfo(f, f.t)}`; }
     const sm = row.querySelector('small'), wh = row.querySelector('.tl-when');
     if (sm.textContent !== d) sm.textContent = d;
     if (wh.textContent !== when) wh.textContent = when;
@@ -502,6 +513,8 @@ function updateDrive() {
     else if (n.arrived) { $('m-dist').textContent = 'Arrived'; $('m-text').textContent = n.label; }
     else if (m) { const d = dist(m.dist); $('m-dist').innerHTML = `${esc(d.v)}<span class="u">${d.u}</span>`; $('m-text').textContent = maneuverText(m, n.label); }
     $('m-icon').innerHTML = dirSVG(m);
+    const sea = !n.arrived && !hookWaiting() && m && m.type === 'ferry' && m.gmin ? (n.ferries || []).find((f) => f.d === m.d) : null;
+    $('m-sea').classList.toggle('hidden', !sea); if (sea) $('m-sea').textContent = ferryInfo(sea, sea.t);
     renderLanes(!n.arrived && !hookWaiting() && m && m.lanes && m.dist < 3000 ? lanesNow(m) : '');
     $('m-then').classList.toggle('hidden', !n.then || n.arrived || hookWaiting());
     if (n.then) { $('m-then-icon').innerHTML = dirSVG(n.then).replace(/#fff/g, 'currentColor'); $('m-then-text').textContent = 'Then ' + maneuverText(n.then, n.label).replace(/^./, (c) => c.toLowerCase()); }
@@ -520,9 +533,9 @@ function updateDrive() {
   $('c-icon').innerHTML = icon(active ? (n.jobRoute ? 'box' : n.source === 'game' ? 'compass' : 'navigation') : 'compass', 20);
   $('compact').classList.toggle('eta-on', active);
   if (active) {
-    const d = dist(n.remainD), sec = etaSec(n.remainT), e = hmParts(sec);
+    const d = dist(n.remainD), sec = etaSec(n.remainT, n.ferryMin), e = hmParts(sec);
     // the real clock moves by real seconds, the game clock by game seconds (a game minute passes faster): never mix them
-    const realSec = n.remainT, gameSec = n.remainT * gameScale();
+    const realSec = n.remainT, gameSec = gameMin(n) * 60;
     const real = clock(new Date(Date.now() + realSec * 1000)).replace(/ (AM|PM)$/, ''), game = t && t.time ? gameClock(t.time + gameSec / 60).replace(/ (AM|PM)$/, '') : null;
     const dur = e.h ? `${e.h}:${String(e.m).padStart(2, '0')}` : String(e.m);
     const realEta = `<div class="eta"><b>${esc(real)}</b><small>${game ? 'real ETA' : 'arrival'}</small></div>`, gameEta = game ? `<div class="eta"><b>${esc(game)}</b><small>game ETA</small></div>` : '';
@@ -534,8 +547,8 @@ function updateDrive() {
   $('nextstop').classList.toggle('hidden', !nx);
   if (!nx) document.body.style.removeProperty('--ns-h'); // the Follow route button sits above the bar while it shows (2.13.9)
   if (nx) {
-    const d = dist(nx.remainD), e = hmParts(etaSec(nx.remainT)), dur = e.h ? `${e.h}:${String(e.m).padStart(2, '0')}` : String(e.m);
-    const real = clock(new Date(Date.now() + nx.remainT * 1000)).replace(/ (AM|PM)$/, ''), game = t && t.time ? gameClock(t.time + nx.remainT * gameScale() / 60).replace(/ (AM|PM)$/, '') : null;
+    const d = dist(nx.remainD), e = hmParts(etaSec(nx.remainT, nx.ferryMin)), dur = e.h ? `${e.h}:${String(e.m).padStart(2, '0')}` : String(e.m);
+    const real = clock(new Date(Date.now() + nx.remainT * 1000)).replace(/ (AM|PM)$/, ''), game = t && t.time ? gameClock(t.time + gameMin(nx)).replace(/ (AM|PM)$/, '') : null;
     const when = SET.routeTime === 'game' && game ? `<div class="eta"><b>${esc(game)}</b><small>game ETA</small></div>` : `<div class="eta"><b>${esc(real)}</b><small>${game ? 'real ETA' : 'arrival'}</small></div>`;
     $('nextstop').innerHTML = `<span class="ns-ic">${icon('map-pin', 18)}</span><div class="ns-name"><small>${nx.pin ? 'Next: in-game pin' : 'Next stop'}</small><b data-noi18n>${esc(nx.label)}</b></div>${when}<div class="eta"><b>${dur}</b><small>${e.h ? 'hrs' : 'min'}</small></div><div class="eta"><b>${esc(d.v)}</b><small>${d.u}</small></div>`;
     { const h = $('nextstop').offsetHeight; if (h) document.body.style.setProperty('--ns-h', `${h + 8}px`); }
@@ -564,7 +577,7 @@ function warnings() {
   if (job && job.due) {
     const left = job.due - t.time;
     late = left < 0;
-    if (!late && n && n.jobRoute) urgent = n.remainT * gameScale() / 60 > left * 0.9;
+    if (!late && n && n.jobRoute) urgent = gameMin(n) > left * 0.9;
   }
   if (lowFuel && lowRest) out.push({ id: 'fuelrest', text: 'Low fuel & rest' });
   else if (lowFuel) out.push({ id: 'fuel', text: `Low fuel · ${distStr((tr.fuelRange || 0) * 1000, true)} left` });
@@ -624,7 +637,7 @@ async function renderSheet() {
     const info = { best: ['zap', 'Best', 'Fastest highway route'], shortest: ['ruler', 'Shortest', 'Least total distance'], scenic: ['mountain-snow', 'Scenic', 'Scenic backroads & small towns'] };
     body.innerHTML = `<p class="cat">Route modes</p>` + data.modes.map((m) => {
       const [ic, name, desc] = info[m.mode];
-      const right = m.error ? `<small>${esc(m.error)}</small>` : `<b>${hmStr(etaSec(m.t))}</b><small>${distStr(m.d)}</small>`;
+      const right = m.error ? `<small>${esc(m.error)}</small>` : `<b>${hmStr(etaSec(m.t, m.ferryMin))}</b><small>${distStr(m.d)}</small>`;
       return `<button class="row-card${data.current === m.mode ? ' active' : ''}" data-mode="${m.mode}"><div class="ico" style="background:var(--theme)">${icon(ic, 20)}</div><div class="tx"><b>${name}</b><small>${desc}</small></div><div class="rt">${right}</div></button>`;
     }).join('');
     body.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = async () => { await post('/api/mode', { mode: b.dataset.mode }); P().routeMode = b.dataset.mode; save(); renderSheet(); }));
@@ -634,7 +647,7 @@ async function renderSheet() {
     const items = [`<div class="tl-item"><div class="tl-dot">${icon('warehouse', 16)}</div><div class="tx"><b>Current location</b><small>${S.t && S.t.job ? esc(S.t.job.srcCity || '') : 'Your truck'}</small></div></div>`];
     n.legs.forEach((lg, i) => {
       const last = i === n.legs.length - 1;
-      items.push(`<div class="tl-item${lg.done ? ' done' : ''}"><div class="tl-dot">${icon(last ? 'flag-triangle-right' : lg.done ? 'check' : 'circle-dot', 16)}</div><div class="tx"><b>${esc(lg.label)}</b><small>${esc(lg.sub || '')}${lg.done ? '' : ` · ${distStr(lg.remainD)} · ${hmStr(etaSec(lg.remainT))}`}</small></div>${lg.done ? '' : `<button class="tl-x${lg.pin ? ' hidden' : ''}" data-rm="${i}" title="Remove">${icon('x', 16)}</button>`}</div>`);
+      items.push(`<div class="tl-item${lg.done ? ' done' : ''}"><div class="tl-dot">${icon(last ? 'flag-triangle-right' : lg.done ? 'check' : 'circle-dot', 16)}</div><div class="tx"><b>${esc(lg.label)}</b><small>${esc(lg.sub || '')}${lg.done ? '' : ` · ${distStr(lg.remainD)} · ${hmStr(etaSec(lg.remainT, lg.ferryMin))}`}</small></div>${lg.done ? '' : `<button class="tl-x${lg.pin ? ' hidden' : ''}" data-rm="${i}" title="Remove">${icon('x', 16)}</button>`}</div>`);
     });
     body.innerHTML = `<p class="cat">Stops timeline</p><div class="timeline">${items.join('')}</div><button class="btn" id="add-stop" style="width:100%;margin-top:8px">${icon('plus', 18)}Add a stop</button>`;
     body.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => {
@@ -2926,7 +2939,7 @@ const pointers = new Map(); let pinch = null, pan = null, longT = 0, pinWorld = 
 const endPtr = (e) => {
   if (e.type === 'pointerup' && pan && !pan.moved && pointers.size === 1) {
     const hit = drawnPois.find((d) => Math.hypot(d.x - (e.clientX - PANE.x), d.y - (e.clientY - PANE.y)) < 24);
-    if (hit) { clearTimeout(longT); openPin([hit.p.x, hit.p.y], hit.p.label || POI_STYLE[hit.p.kind][2]); }
+    if (hit) { clearTimeout(longT); openPin([hit.p.x, hit.p.y], hit.p.label || POI_STYLE[hit.p.kind][2], hit.p.kind === 'ferry'); }
     else if (S.sheet) closeSheet();
   }
   pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; if (!pointers.size) { clearTimeout(longT); pan = null; }
@@ -2934,7 +2947,14 @@ const endPtr = (e) => {
 [canvas, ov].forEach((el) => { el.addEventListener('pointerup', endPtr); el.addEventListener('pointercancel', endPtr); });
 [canvas, ov].forEach((el) => el.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1 : -1); }, { passive: false }));
 function zoomBy(step) { if (yardOn()) { yardZoomBy(Math.max(Z_MIN, S.view.mpp) * Math.pow(1.6, step)); save(); S.dirty = true; return; } if (S.follow && !S.overview) { S.zoomHold = Math.max(Z_MIN, Math.min(2000, (S.zoomHold ?? S.view.mpp) * Math.pow(1.6, step))); updateDrive(); } else S.view.mpp = Math.max(Z_MIN, Math.min(2000, S.view.mpp * Math.pow(1.6, step))); S.dirty = true; }
-function openPin(world, label) { pinWorld = world; pinLabel = label; $('pin-t').textContent = label ? `${label}` : 'Dropped pin'; $('pin-stop').classList.toggle('hidden', !S.route); $('pin').classList.remove('hidden'); }
+let portAsk = 0;
+async function portInfo(x, y) { // a port on the map: every crossing from there
+  const ask = ++portAsk, box = $('pin-sea'); let p; try { p = await (await fetch(`/api/port?game=${S.game}&x=${x}&y=${y}`)).json(); } catch { return; }
+  if (ask !== portAsk || !p.to || !p.to.length) return;
+  $('pin-t').textContent = p.n; pinLabel = p.n;
+  box.innerHTML = p.to.slice().sort((a, b) => a.min - b.min).map((c) => `<div><b data-noi18n>${esc(c.n)}</b><span data-noi18n>${esc(ferryInfo(c))}</span></div>`).join(''); box.classList.remove('hidden');
+}
+function openPin(world, label, port) { portAsk++; $('pin-sea').classList.add('hidden'); if (port) portInfo(world[0], world[1]); pinWorld = world; pinLabel = label; $('pin-t').textContent = label ? `${label}` : 'Dropped pin'; $('pin-stop').classList.toggle('hidden', !S.route); $('pin').classList.remove('hidden'); }
 const pinTarget = () => ({ kind: 'point', x: pinWorld[0], y: pinWorld[1], label: pinLabel || 'Dropped pin', sub: pinLabel ? 'Map place' : 'Map point' });
 $('pin-go').onclick = async () => { $('pin').classList.add('hidden'); await post('/api/route', pinTarget()); };
 $('pin-stop').onclick = async () => { $('pin').classList.add('hidden'); if (await post('/api/stops', { op: 'add', target: pinTarget() })) { toast('Stop added'); openSheet('stops'); } };

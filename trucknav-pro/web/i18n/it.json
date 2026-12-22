@@ -915,5 +915,10 @@
  "drivers, repairs or purchases": "autisti, riparazioni o acquisti",
  "Live from the game.": "In diretta dal gioco.",
  "Your last save could not be read. Save once more in the game, or type the balance in below.": "Impossibile leggere l'ultimo salvataggio. Salva di nuovo nel gioco o inserisci il saldo qui sotto.",
- "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.": "Nessun salvataggio trovato. Salva nel gioco (F6 è il salvataggio rapido) o inserisci il saldo qui sotto."
+ "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.": "Nessun salvataggio trovato. Salva nel gioco (F6 è il salvataggio rapido) o inserisci il saldo qui sotto.",
+ "Take the train": "Prendi il treno",
+ "Take the train to {x}": "Prendi il treno per {x}",
+ "Free": "Gratis",
+ "fully rested after": "riposato all'arrivo",
+ "+{t} of rest": "+{t} di riposo"
 }

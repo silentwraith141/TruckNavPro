@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { MapData } from './mapdata.mjs';
 import { Router } from './router.mjs';
-import { buildRoute, trackProgress, spliceEnds, arrivalSide, offRoute, routeFollows, stillDrivingTo, gameTurnedRound } from './nav.mjs';
+import { buildRoute, trackProgress, crossingsAhead, spliceEnds, arrivalSide, offRoute, routeFollows, stillDrivingTo, gameTurnedRound } from './nav.mjs';
 import { yardAt, lotAt, yardPath, yardOutside, yardBox, gateInside } from './yard.mjs';
 import { mapSample } from './mapsample.mjs';
 import { decodeItems, buildGameRoute, labelForPoint } from './gameroute.mjs';
@@ -567,7 +567,7 @@ function routeModes() {
   if (!m || !nav.target || !tele.sdk) return [];
   return ['best', 'shortest', 'scenic'].map((mode) => {
     const r = planChain(m.md, m.router, [...nav.stops, nav.target], mode);
-    return r.error ? { mode, error: r.error } : { mode, d: Math.round(r.route.totalD), t: Math.round(r.route.totalT) };
+    return r.error ? { mode, error: r.error } : { mode, d: Math.round(r.route.totalD), t: Math.round(r.route.totalT), ferryMin: crossingsAhead(r.route, null).reduce((q, f) => q + f.min, 0) };
   });
 }
 
@@ -850,10 +850,10 @@ function learnedRemain(r, p) {
 }
 function stateMsg() {
   const p = nav.progress, r = nav.route;
-  let legs = null;
+  let legs = null; const sea = r ? crossingsAhead(r, p) : [];
   if (r && r.legs) {
     const along = p ? p.along : 0, tAlong = p ? r.totalT - p.remainT : 0;
-    legs = r.legs.map((lg) => ({ label: lg.short, sub: lg.sub, pin: !!lg.pin, done: !!lg.done || along >= lg.d - 45, remainD: Math.max(0, Math.round(lg.d - along)), remainT: Math.max(0, Math.round(lg.t - tAlong)) }));
+    legs = r.legs.map((lg) => ({ label: lg.short, sub: lg.sub, pin: !!lg.pin, done: !!lg.done || along >= lg.d - 45, remainD: Math.max(0, Math.round(lg.d - along)), remainT: Math.max(0, Math.round(lg.t - tAlong)), ferryMin: sea.reduce((q, f) => q + (f.d < lg.d ? f.min : 0), 0) }));
   }
   return {
     t: {
@@ -865,7 +865,7 @@ function stateMsg() {
       stopReached: nav.stopReached && Date.now() - nav.stopReached.at < 6000 ? nav.stopReached.label : null,
       inYard: !!nav.inYard,
       remainD: p ? Math.round(p.remainD) : Math.round(r.totalD), remainT: p ? Math.round(p.remainT) : Math.round(r.totalT), totalD: Math.round(r.totalD),
-      remainTL: Math.round(learnedRemain(r, p)),
+      remainTL: Math.round(learnedRemain(r, p)), ferries: sea.length ? sea : null, ferryMin: sea.reduce((q, f) => q + f.min, 0),
       hookWait: hookWaitLabel(),
       idx: p ? p.idx : 0, offset: p ? Math.round(p.offset) : 0, next: p ? p.next : null, then: p ? p.then : null, onRoad: p && p.prev ? p.prev.road : null, legs,
     } : null,
@@ -971,6 +971,10 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/api/ping') return json(res, 200, { app: 'TruckNav Pro', version: APP_VERSION, edition: EDITION, pid: process.pid });
     if (p === '/api/update') return json(res, 200, await checkUpdate(url.searchParams.get('force') === '1'));
+    if (p === '/api/port') { // a ferry icon on the map: where the boats go, what they cost, how long they take
+      const m = getMap(url.searchParams.get('game') || tele.game), port = m && m.md.portNear(+url.searchParams.get('x'), +url.searchParams.get('y'));
+      return json(res, 200, port || { to: [] });
+    }
     if (p === '/api/config') { // the language picked in TruckNav Pro Setup (the app's default until you choose one in Settings)
       let lang = ''; try { lang = JSON.parse(fs.readFileSync(path.join(STORE_HOME, 'settings.json'), 'utf8').replace(/^\uFEFF/, '')).lang || ''; } catch {} // BOM: PowerShell 5.1 saves it with one (2.14.5)
       return json(res, 200, { lang });

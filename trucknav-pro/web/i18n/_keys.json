@@ -914,5 +914,10 @@
  "drivers, repairs or purchases",
  "Live from the game.",
  "Your last save could not be read. Save once more in the game, or type the balance in below.",
- "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below."
+ "No save found yet. Save once in the game (F6 is a quick save), or type the balance in below.",
+ "Take the train",
+ "Take the train to {x}",
+ "Free",
+ "fully rested after",
+ "+{t} of rest"
 ]

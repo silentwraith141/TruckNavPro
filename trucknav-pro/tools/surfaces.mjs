@@ -28,10 +28,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { dropLeftovers } from './leftovers.mjs';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 11; // 11 (2.18.3): no holes where a lane's outline folds over itself (rule 18); 10 (2.16.0): roads from the game's own pieces, overpasses not joined to the road below (rule 16), roundabout islands (rule 17); 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.1): lane stubs that lead nowhere left out (rule 12), spikes rounded off more; 7, 8 (2.15.0): dangling lane ends taper (13), driveway stubs dropped (14), one-way roads line up with junction lanes (15); 9 (2.15.0): edge lines tested every metre, unknown lanes worked out the same in every tile, no lane drop where a merge lane runs on into a road as wide
+export const SURFACE_VERSION = 12; // 12 (2.20.0): without the map generator's leftover lines on top of real roads (leftovers.mjs); 11 (2.18.3): no holes where a lane's outline folds over itself (rule 18); 10 (2.16.0): roads from the game's own pieces, overpasses not joined to the road below (rule 16), roundabout islands (rule 17); 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.1): lane stubs that lead nowhere left out (rule 12), spikes rounded off more; 7, 8 (2.15.0): dangling lane ends taper (13), driveway stubs dropped (14), one-way roads line up with junction lanes (15); 9 (2.15.0): edge lines tested every metre, unknown lanes worked out the same in every tile, no lane drop where a merge lane runs on into a road as wide
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
 const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.6, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
@@ -860,15 +862,19 @@ export function addSurfaces(dir, log = console.log, only = null) {
   // in rows, so the neighbours a tile needs are still in the cache
   const keys = (only ? only.filter((k) => have.has(k)) : [...have]).slice().sort((a, b) => { const [ax, ay] = a.split('_').map(Number), [bx, by] = b.split('_').map(Number); return ay - by || ax - bx; });
   log(`road surfaces: ${keys.length} tiles (about 10 minutes for a whole map, once)`);
+  const touched = meta.exactRoads && !only && !(meta.surfaces >= SURFACE_VERSION) ? dropLeftovers(getTile, keys, size, (k, d) => fs.writeFileSync(path.join(dir, 'tiles', 'L0', `${k}.json.gz`), zlib.gzipSync(JSON.stringify(d), { level: 9 })), log) : new Set();
   const t0 = Date.now(), exact = !!meta.exactRoads, edits = loadEdits(dir);
   // 2.16.0: roads from the game's own pieces (gameroads.mjs) already have their lanes in place and their real centre gap
   const offs = exact ? givenOffsets(getTile, keys, size) : inferOffsets(getTile, keys, size, log), shifts = exact ? new Map() : inferShifts(getTile, keys, size, offs, log);
   if (edits) log(`road surfaces: with ${edits.length} of your own road edits`);
-  const quick = meta.surfaces === 10 && !only; if (quick) log('road surfaces: only where a hole could be (2.18.3), a few minutes'); let redone = 0;
+  // a current map: only what changed since. From 10: where a hole could be (2.18.3); from 10 or 11: where a leftover line was
+  const quick = meta.surfaces === 10 && !only, part = (quick || meta.surfaces === 11) && !only; let redone = 0;
+  if (part) log(`road surfaces: only what changed, ${quick ? 'a few minutes' : 'under a minute'}`);
   const out = new Map(); let n = 0;
   for (const k of keys) {
     const [x, y] = k.split('_').map(Number);
-    let s = null; try { s = tileSurface(getTile, x, y, size, offs, edits, shifts, quick); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
+    if (part && !quick && !touched.has(k)) continue;
+    let s = null; try { s = tileSurface(getTile, x, y, size, offs, edits, shifts, quick && !touched.has(k)); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
     if (s !== 'same') { out.set(k, s); redone++; }
     if (++n % 200 === 0) log(`  road surfaces: ${n} / ${keys.length} tiles`);
   }
@@ -889,13 +895,16 @@ export function addSurfaces(dir, log = console.log, only = null) {
   }
   meta.version = Math.max(meta.version || 0, 14); if (!only) meta.surfaces = SURFACE_VERSION; // only some tiles redrawn (your road edits): the rest are as they were
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
-  log(`road surfaces: ${keys.length} tiles${quick ? `, ${redone} redrawn,` : ''} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  const lines = meta.markings ? [...touched].filter((k) => have.has(k)) : []; // their painted lines too (a new map gets all of its lines after this)
+  log(`road surfaces: ${keys.length} tiles${part ? `, ${redone} redrawn,` : ''} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  return lines;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const dir = process.argv[2]; if (!dir) { console.log('usage: node tools/surfaces.mjs <map folder> [--tiles x_y,x_y,...]'); process.exit(1); }
   const ti = process.argv.indexOf('--tiles'), only = ti > 0 && process.argv[ti + 1] ? process.argv[ti + 1].split(',').filter((k) => /^-?\d+_-?\d+$/.test(k)) : null;
-  addSurfaces(dir, console.log, only && only.length ? only : null);
+  const lines = addSurfaces(dir, console.log, only && only.length ? only : null);
+  if (lines && lines.length) spawnSync(process.execPath, [...process.execArgv, fileURLToPath(new URL('./markings.mjs', import.meta.url)), dir, '--tiles', lines.join(',')], { stdio: 'inherit' }); // its own program: it loads this file
   // Update redraws the surfaces of a map that's otherwise current: the regional roads along with them (2.18.3)
   if (!only) try { const { redrawFar } = await import('./farview.mjs'); await redrawFar(dir); } catch (e) { console.log(`regional roads: not redrawn (${e.message})`); }
 }

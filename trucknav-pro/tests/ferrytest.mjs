@@ -1,6 +1,7 @@
 // Ferries (2.13.9): a route over the water says "Take the ferry", draws the crossing straight, makes no turns out of the
 // line over the water, and picks up again at the far port; the game's route is followed all the way across.
-import { buildRoute, trackProgress } from '../server/nav.mjs';
+import { buildRoute, trackProgress, crossingsAhead } from '../server/nav.mjs';
+import { MapData, portsFrom } from '../server/mapdata.mjs';
 import { buildGameRoute } from '../server/gameroute.mjs';
 let fails = 0;
 const check = (ok, text) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) fails++; };
@@ -61,4 +62,15 @@ check(G.route && G.route.maneuvers.some((m) => m.type === 'ferry'), 'says to tak
 console.log('3. TruckNav Pro started after the crossing: the game\'s route still begins back at port A');
 const H = buildGameRoute(md, router, items, () => ({ label: 'Portville' }), { x: 4921, y: -4250, hx: 0, hy: -1 });
 check(!H.error && H.route && H.route.ys[0] <= -4100 && !H.route.maneuvers.some((m) => m.type === 'ferry' || m.type === 'uturn'), 'starts where you are, going on (not back to port A and over the water again)');
+console.log('4. What a crossing costs and how long it takes (2.20.0)');
+md.ports = portsFrom([{ name: 'A', x: 1040, y: 60, train: false, connections: [{ name: 'Far', x: 90000, y: 0, price: 9, time: 9 }, { name: 'B', x: 5030, y: -4060, price: 1521, time: 690 }] }, { name: 'Closed', x: 1000, y: 0, connections: [] }]);
+md.crossing = MapData.prototype.crossing; md.portNear = MapData.prototype.portNear;
+const C = buildRoute(md, router, states, { label: 'x' }), cm = C.maneuvers.find((m) => m.type === 'ferry');
+check(cm.price === 1521 && cm.gmin === 690, 'the right crossing out of several: 1521, 690 minutes');
+check(Math.abs(R.totalT - C.totalT - 885) < 1 && Math.abs(C.totalD - R.totalD) < 0.01, 'no driving time for the crossing, same distance');
+trackProgress(C, 900, 2); let cp = trackProgress(C, 940, 0), sea = crossingsAhead(C, cp);
+check(sea.length === 1 && sea[0].min === 690 && sea[0].t > 0 && sea[0].t < 10, 'before the port: one crossing ahead, seconds away');
+cp = trackProgress(C, 5002, -3998); check(crossingsAhead(C, cp).length === 0 && cp.remainT < 120, 'after it: none, only the road that is left');
+check(md.portNear(1000, 0).n === 'A' && !md.portNear(20000, 0), 'the port icon finds its port');
+const old = MapData.prototype.crossing.call({ ports: [] }, 1000, 0, 5000, -4000); check(old === null, 'no ferry list: no detail, no error');
 console.log(fails ? `${fails} FAILED` : 'all passed');
