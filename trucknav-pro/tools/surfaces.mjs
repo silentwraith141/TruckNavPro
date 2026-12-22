@@ -31,7 +31,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const ClipperLib = createRequire(import.meta.url)('./vendor/clipper.cjs');
 
-export const SURFACE_VERSION = 10; // 10 (2.16.0): roads from the game's own pieces, overpasses not joined to the road below (rule 16), roundabout islands (rule 17); 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.1): lane stubs that lead nowhere left out (rule 12), spikes rounded off more; 7, 8 (2.15.0): dangling lane ends taper (13), driveway stubs dropped (14), one-way roads line up with junction lanes (15); 9 (2.15.0): edge lines tested every metre, unknown lanes worked out the same in every tile, no lane drop where a merge lane runs on into a road as wide
+export const SURFACE_VERSION = 11; // 11 (2.18.3): no holes where a lane's outline folds over itself (rule 18); 10 (2.16.0): roads from the game's own pieces, overpasses not joined to the road below (rule 16), roundabout islands (rule 17); 2 (2.13.9): junction pieces that double back; 3: merges and splits carry the roads' shoulders (rule 8); 4: junctions between two roads filled in smoothly (rule 10); 5: road centre lines that stop short of each other joined (rule 11); 6 (2.14.1): lane stubs that lead nowhere left out (rule 12), spikes rounded off more; 7, 8 (2.15.0): dangling lane ends taper (13), driveway stubs dropped (14), one-way roads line up with junction lanes (15); 9 (2.15.0): edge lines tested every metre, unknown lanes worked out the same in every tile, no lane drop where a merge lane runs on into a road as wide
 const LANE_W = 4.5, CURVE_HALF = LANE_W / 2 + 0.3; // a junction lane: one lane, drawn a bit wider so lanes side by side join
 const GAP_M = 4.5, ROAD_GAP_M = 25, REACH_M = 10, CLOSE_M = 1.5, OPEN_M = 1.6, CROSS_M = 3, HOLE_M2 = 150, CRUMB_M2 = 6, EDGE_IN = 0.4, STUB_M = 6, MARGIN = 90;
 export const MEDIAN_M = 5; // a centre gap wider than this is a grass median, narrower a turn lane or painted median
@@ -201,6 +201,22 @@ function hull(P) {
   return lo.slice(0, -1).concat(hi.slice(0, -1));
 }
 const toPath = (ring) => ring.map(([x, y]) => ({ X: Math.round(x * SC), Y: Math.round(y * SC) }));
+// rule 18 (2.18.3, map surfaces 11): a piece's outline that folds over itself or runs backwards. A lane bit under a metre
+// long, wide as the whole road and turned a little at one end, sweeps back over the road; its area counts the other way
+// round, so where it lay on the road the two cancelled out: a hole in the highway (Columbia, the turn into Golden
+// Meadows). A folded one is taken apart, and every part counts as asphalt.
+const signed = (q) => { let a = 0; for (let i = 0, n = q.length; i < n; i++) { const [x1, y1] = q[i], [x2, y2] = q[(i + 1) % n]; a += x1 * y2 - x2 * y1; } return a / 2; };
+export function folded(q, m2 = 0.01) { // strips only: one quad after the other, each should run the same way round
+  const n = q.length; if (n < 4) return false; if (n % 2) return signed(q) < -m2;
+  for (let i = 0; i + 1 < n / 2; i++) if (signed([q[i], q[i + 1], q[n - 2 - i], q[n - 1 - i]]) < -m2) return true;
+  return false;
+}
+function toSolid(q, kind) {
+  if (kind === 'loft' ? signed(q) >= 0 : kind === 'gap' || kind === 'reach' ? signed(q) >= 0 : !folded(q)) return [toPath(q)];
+  const parts = ClipperLib.Clipper.SimplifyPolygon(toPath(q), ClipperLib.PolyFillType.pftNonZero);
+  for (const r of parts) if (ClipperLib.Clipper.Area(r) < 0) r.reverse();
+  return parts;
+}
 
 
 // rule 9: each ring resampled every metre and averaged over SMOOTH_SIGMA (Gaussian), then cleaned up
@@ -270,7 +286,7 @@ function dropDriveways(pieces) {
   return pieces;
 }
 // ---- the surface of one tile
-export function tileSurface(getTile, tx, ty, size, offs = null, edits = null, shifts = null) {
+export function tileSurface(getTile, tx, ty, size, offs = null, edits = null, shifts = null, onlyFolded = false) {
   const ox = tx * size, oy = ty * size, box = [ox - MARGIN, oy - MARGIN, ox + size + MARGIN, oy + size + MARGIN];
   const pieces = dropDriveways(dropStubs(gather(getTile, tx, ty, size, box, offs, shifts)));
   if (!pieces.length) return null;
@@ -504,13 +520,15 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null, sh
   }
 
   if (globalThis.__surfDebug) globalThis.__surfDebug.push({ polys, kinds, pieces: pieces.map((pc) => ({ road: pc.road, pts: pc.pts, off: pc.off })), full: pieces });
+  if (onlyFolded && !polys.some((q, i) => (kinds[i] === 'road' || kinds[i] === 'lane' || kinds[i] === 'cross') ? folded(q, 1.5) : signed(q) < -1.5)) return 'same'; // nothing big enough to leave a hole: version 10 drew it as it would be now
   // one shape: union, then seams and notches smoothed (closing), then small holes filled
   const offset = (paths, d) => { const co = new ClipperLib.ClipperOffset(2, 0.05 * SC); co.AddPaths(paths, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon); const o = new ClipperLib.Paths(); co.Execute(o, d * SC); return o; };
   const union = (paths) => { const c = new ClipperLib.Clipper(); c.AddPaths(paths, ClipperLib.PolyType.ptSubject, true); const o = new ClipperLib.Paths(); c.Execute(ClipperLib.ClipType.ctUnion, o, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero); return o; };
   // rule 5a: a crossroads' turning lanes fan out with dents between them; filled in as one piece (rounding CROSS_M)
   const crossPolys = polys.filter((q, i) => crossIdx.has(i));
-  const cross = crossPolys.length ? offset(offset(offset(offset(union(crossPolys.map(toPath)), CROSS_M), -CROSS_M), -OPEN_M), OPEN_M) : [];
-  let sol = union(polys.map(toPath).concat(cross));
+  const cross = crossPolys.length ? offset(offset(offset(offset(union(crossPolys.flatMap((q) => toSolid(q, 'cross'))), CROSS_M), -CROSS_M), -OPEN_M), OPEN_M) : [];
+  const solid = polys.map((q, i) => toSolid(q, kinds[i]));
+  let sol = union(solid.flat().concat(cross));
   sol = offset(offset(sol, CLOSE_M), -CLOSE_M); // seams, gaps and inside corners
   sol = offset(offset(sol, -OPEN_M), OPEN_M); // steps and spikes: outside corners rounded too
   const A2 = SC * SC;
@@ -522,7 +540,7 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null, sh
   sol = sol.filter((r) => { const a = ClipperLib.Clipper.Area(r) / A2; return a > 0 ? a >= CRUMB_M2 : -a >= HOLE_M2; });
   // rule 17 (2.16.0, map surfaces 10): roundabouts. A hole that lanes circle, all the same way round, is the island of a
   // roundabout: it stays however small it is (rule 5 filled the small ones in), and a round one is drawn truly round.
-  for (const r of union(polys.filter((q, i) => kinds[i] !== 'loft' && kinds[i] !== 'gap').map(toPath))) { // the lanes and roads alone, not what was filled in between them
+  for (const r of union(solid.filter((q, i) => kinds[i] !== 'loft' && kinds[i] !== 'gap').flat())) { // the lanes and roads alone, not what was filled in between them
     const area = -ClipperLib.Clipper.Area(r) / A2; if (area < 8 || area > 8000) continue;
     const P1 = r.map((q) => [q.X / SC, q.Y / SC]), n = P1.length; let per = 0; for (let i = 0; i < n; i++) per += Math.hypot(P1[(i + 1) % n][0] - P1[i][0], P1[(i + 1) % n][1] - P1[i][1]);
     if ((4 * Math.PI * area) / (per * per) < 0.6) continue;
@@ -547,7 +565,7 @@ export function tileSurface(getTile, tx, ty, size, offs = null, edits = null, sh
   const crossings = bridgeCrossings(getTile, tx, ty, size, box, pieces);
   if (crossings.length) {
     const zone = union(crossings.map(toPath)), op = (type, A3, B3) => { const c = new ClipperLib.Clipper(); c.AddPaths(A3, ClipperLib.PolyType.ptSubject, true); c.AddPaths(B3, ClipperLib.PolyType.ptClip, true); const o = new ClipperLib.Paths(); c.Execute(type, o, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero); return o; };
-    const plain = op(ClipperLib.ClipType.ctIntersection, offset(offset(union(polys.map(toPath)), 0.3), -0.3), offset(zone, 0.05));
+    const plain = op(ClipperLib.ClipType.ctIntersection, offset(offset(union(solid.flat()), 0.3), -0.3), offset(zone, 0.05));
     sol = op(ClipperLib.ClipType.ctUnion, op(ClipperLib.ClipType.ctDifference, sol, zone), plain);
     sol = sol.filter((r) => { const a = ClipperLib.Clipper.Area(r) / A2; return a > 0 ? a >= CRUMB_M2 : -a >= 1; });
   }
@@ -846,11 +864,12 @@ export function addSurfaces(dir, log = console.log, only = null) {
   // 2.16.0: roads from the game's own pieces (gameroads.mjs) already have their lanes in place and their real centre gap
   const offs = exact ? givenOffsets(getTile, keys, size) : inferOffsets(getTile, keys, size, log), shifts = exact ? new Map() : inferShifts(getTile, keys, size, offs, log);
   if (edits) log(`road surfaces: with ${edits.length} of your own road edits`);
+  const quick = meta.surfaces === 10 && !only; if (quick) log('road surfaces: only where a hole could be (2.18.3), a few minutes'); let redone = 0;
   const out = new Map(); let n = 0;
   for (const k of keys) {
     const [x, y] = k.split('_').map(Number);
-    let s = null; try { s = tileSurface(getTile, x, y, size, offs, edits, shifts); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
-    out.set(k, s);
+    let s = null; try { s = tileSurface(getTile, x, y, size, offs, edits, shifts, quick); } catch (e) { log(`surface ${k}: skipped (${e.message})`); }
+    if (s !== 'same') { out.set(k, s); redone++; }
     if (++n % 200 === 0) log(`  road surfaces: ${n} / ${keys.length} tiles`);
   }
   // written after all are worked out (a tile's neighbours read the tiles as they were)
@@ -870,11 +889,13 @@ export function addSurfaces(dir, log = console.log, only = null) {
   }
   meta.version = Math.max(meta.version || 0, 14); if (!only) meta.surfaces = SURFACE_VERSION; // only some tiles redrawn (your road edits): the rest are as they were
   fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
-  log(`road surfaces: ${keys.length} tiles in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  log(`road surfaces: ${keys.length} tiles${quick ? `, ${redone} redrawn,` : ''} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const dir = process.argv[2]; if (!dir) { console.log('usage: node tools/surfaces.mjs <map folder> [--tiles x_y,x_y,...]'); process.exit(1); }
   const ti = process.argv.indexOf('--tiles'), only = ti > 0 && process.argv[ti + 1] ? process.argv[ti + 1].split(',').filter((k) => /^-?\d+_-?\d+$/.test(k)) : null;
   addSurfaces(dir, console.log, only && only.length ? only : null);
+  // Update redraws the surfaces of a map that's otherwise current: the regional roads along with them (2.18.3)
+  if (!only) try { const { redrawFar } = await import('./farview.mjs'); await redrawFar(dir); } catch (e) { console.log(`regional roads: not redrawn (${e.message})`); }
 }

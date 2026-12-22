@@ -891,7 +891,7 @@ const tileIndex = writeTiles();
 fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify({
   game: GAME, version: 18, appVersion: (() => { try { return JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).version; } catch { return ''; } })(), builtAt: new Date().toISOString(),
   bounds: Object.fromEntries(Object.entries(bounds).map(([k, v]) => [k, Math.round(v)])),
-  levels: tileIndex, ...(GAME_ROADS ? { exactRoads: 1 } : {}), // exactRoads: lanes sit where the game has them, centre gaps are the game's own
+  levels: tileIndex, farview: 1, ...(GAME_ROADS ? { exactRoads: 1 } : {}), // exactRoads: lanes sit where the game has them, centre gaps are the game's own
 }));
 // road surfaces (map format 14, 2.13.0): all the asphalt round each tile as one shape with its edge lines, plus each
 // two-way road's centre gap (turn lane / median), worked out from the finished tiles (see surfaces.mjs)

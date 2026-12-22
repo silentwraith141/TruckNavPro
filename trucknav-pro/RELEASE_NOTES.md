@@ -8,6 +8,17 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
 maps once, from the game files you already unpacked: allow about half an hour for each game.
 
+## New in 2.18.3
+Run Update. It redraws a few road surfaces: about 5 to 10 minutes for each game, not a full rebuild.
+- **Directions stay until you're at the pickup.** The blue line and the last turn used to disappear when the trailer was within
+  250 m, replaced by "Hook up your trailer first", so the turn into the yard was easy to miss.
+- **Quicker after a missed turn.** The game's new route is taken within a few seconds; it could take 20.
+- **The route line gets in the right lane earlier.** When two lanes work here but only one of them at the next junction, the
+  line is in that one already.
+- **No more holes in the road.** At some junctions a piece of the road was missing, like at the turn into Golden Meadows in
+  Columbia.
+- **Smaller roads on the zoomed-out map are whole**, no longer dashes.
+
 ## New in 2.18.2
 No map rebuild needed coming from 2.18.
 - **State lines are complete and where the game has them.** Many were missing altogether, like California-Nevada and

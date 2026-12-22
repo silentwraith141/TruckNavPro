@@ -544,6 +544,25 @@ export function offRoute(p, hx, hy, speed) {
   return 0;
 }
 
+// Still on the way to the pickup (2.18.3)? "Hook up your trailer first" used to replace the directions and the blue line
+// as soon as the trailer was within 250 m, with the last turn still ahead (Golden Meadows, Columbia: gone 270 m before the
+// entrance, at 33 mph). It waits until you're in the yard or at the end of the way there. pk = where the trailer is.
+export function stillDrivingTo(route, p, arrived, pk, inYard) {
+  if (inYard || arrived || !route || !p) return false;
+  const n = route.xs.length - 1, near = (x, y) => Math.hypot(x - pk.x, y - pk.y) < 300;
+  const leg = (route.legs || []).find((l) => !l.done && l.d > p.along && near(route.xs[l.end], route.ys[l.end])); // the first end near the trailer
+  const left = leg ? leg.d - p.along : near(route.xs[n], route.ys[n]) ? p.remainD : null;
+  return left != null && left > 45;
+}
+// The game planned a new way because you drove past the turn (2.18.3): it's clearly longer than what's left of ours. Its
+// end and its last bit are the same, so it used to be taken for our own route sent again, and thrown away.
+export function gameTurnedRound(items, t, remainD) {
+  if (!items || items.length < 2 || remainD == null) return false;
+  let k = 0, bd = Infinity; for (let i = 0; i < items.length; i++) { const d = Math.hypot(items[i].x - t.x, items[i].y - t.y); if (d < bd) { bd = d; k = i; } }
+  let L = 0; for (let i = k + 1; i < items.length; i++) L += Math.hypot(items[i].x - items[i - 1].x, items[i].y - items[i - 1].y);
+  return L > remainD + 25 && remainD < 3000;
+}
+
 // Does the game's route (its road points, from the truck on) follow our route? (2.13.8) Used to keep our route when the
 // game re-sends the same one; a stop added in game, or the game's own reroute after a wrong turn, changes the way and so
 // isn't the same route even though it ends at the same place. pts = [{x, y}], fromAlong = where the truck is on ours.

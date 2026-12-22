@@ -31,4 +31,8 @@ const near = (a, b, t = 0.4) => Math.abs(a - b) < t, one = (n) => ({ left: 0, ri
   const roads = [{ pts: seg(0, 1000), ...one(2) }, { pts: seg(1020, 1300), ...one(2) }, { pts: seg(1320, 2000), ...one(2) }], curves = [-2.25, 2.25].flatMap((o) => [seg(1000, 1020, 500 + o), seg(1300, 1320, 500 + o)]);
   const R = run({ roads, curves, ways: [[1, 'T|a>a'], [3, 'A>A|T']], xs: [0, 1000, 1020, 1300, 1320, 2000] }); ok(near(R.at(970), 2.25) && near(R.at(1290), -2.25), 'two junctions close together: each its own lane, in order');
 }
+{ // a driveway just before a light: both lanes go past the driveway, only the right one turns at the light (2.18.3)
+  const roads = [{ pts: seg(0, 1000), ...one(2) }, { pts: seg(1020, 1090), ...one(2) }, { pts: seg(1110, 2000), ...one(2) }], curves = [-2.25, 2.25].flatMap((o) => [seg(1000, 1020, 500 + o), seg(1090, 1110, 500 + o)]);
+  for (const first of ['T>T|T>T', 'B|T>T|T>T']) { const R = run({ roads, curves, ways: [[1, first], [3, 'T|a>a']], xs: [0, 1000, 1020, 1090, 1110, 2000] }); ok(near(R.at(960), 2.25), `both lanes work here, one at the next light: in that one already (${first})`); }
+}
 console.log(bad ? `${bad} FAILED` : 'all route-line tests passed'); if (bad) process.exitCode = 1;

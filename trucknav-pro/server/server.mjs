@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { MapData } from './mapdata.mjs';
 import { Router } from './router.mjs';
-import { buildRoute, trackProgress, spliceEnds, arrivalSide, offRoute, routeFollows } from './nav.mjs';
+import { buildRoute, trackProgress, spliceEnds, arrivalSide, offRoute, routeFollows, stillDrivingTo, gameTurnedRound } from './nav.mjs';
 import { yardAt, yardPath, yardOutside, yardBox, gateInside } from './yard.mjs';
 import { mapSample } from './mapsample.mjs';
 import { decodeItems, buildGameRoute, labelForPoint } from './gameroute.mjs';
@@ -319,9 +319,9 @@ function applyGameRoute() {
     const last = groute.items[groute.items.length - 1];
     // 2.13.8: and only when it still goes the same way. Before, the same end point was enough, so a stop added in game
     // (fuel, rest, repair) and the game's own reroute after a wrong turn were thrown away while you were near our line.
-    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && Date.now() - (nav.progressAt || 0) < 3000 && gameRouteSameWay(nav.route, groute.items, nav.progress.along) && samePin(pinToEnd(), groute.pinUsed)) { groute.builtSeq = groute.seq; return; }
+    if (nav.source === 'game' && nav.route && groute.builtDest && last && Math.hypot(last.x - groute.builtDest.x, last.y - groute.builtDest.y) < 60 && !(nav.route.offCount > 0) && nav.progress && nav.progress.offset < 40 && !offRoute(nav.progress, tele.hx, tele.hy, tele.speed) && !gameTurnedRound(groute.items, tele, nav.progress.remainD) && Date.now() - (nav.progressAt || 0) < 3000 && gameRouteSameWay(nav.route, groute.items, nav.progress.along) && samePin(pinToEnd(), groute.pinUsed)) { groute.builtSeq = groute.keptSeq = groute.seq; return; } // kept ours (keptSeq: if you turn out to be leaving it, the game's newer one is there to take at once)
   }
-  groute.lastBuild = Date.now(); groute.builtSeq = groute.seq;
+  groute.lastBuild = Date.now(); groute.builtSeq = groute.seq; groute.keptSeq = null;
   const t0 = Date.now();
   const res = buildGameRoute(m.md, m.router, groute.items, (it) => labelForPoint(m.md, tele.job, it.x, it.y), { x: tele.x, y: tele.y, hx: tele.hx, hy: tele.hy });
   groute.matched = res.matched || 0; groute.total = res.total || 0;
@@ -519,6 +519,7 @@ function routeToJob(r) {
 function hookWaitLabel() {
   const pk = tele.job && !pick.done && tele.flags && tele.flags.pickup;
   if (!pk || (nav.source !== 'job' && nav.source !== 'game') || Math.hypot(pk.x - tele.x, pk.y - tele.y) >= 250) return null;
+  if (stillDrivingTo(nav.route, nav.progress, nav.arrived, pk, !!yardInfo.was)) return null;
   // the way to the trailer along the yard's driveways (maps built with 2.12.5 or newer)
   const m = getMap(tele.game), key = `${Math.round(tele.x / 3)},${Math.round(tele.y / 3)},${Math.round(pk.x)},${Math.round(pk.y)}`;
   if (hookWaitLabel.key !== key) {
@@ -733,7 +734,8 @@ function tick() {
       nav.route.offCount += p.offset > 80 ? 2 : 1;
       // following the game's route: the game replans by itself (and its new route is now taken up), so we step in only
       // if it hasn't after about 4 s. Heading away while still close needs a little longer than being clearly off.
-      const wait = nav.source === 'game' ? 20 : how === 2 ? 5 : 8;
+      // (2.18.3) it had replanned already, and we took that for the same route: a second or so is enough then
+      const wait = nav.source === 'game' ? (groute.keptSeq != null && groute.keptSeq === groute.seq ? 4 : 20) : how === 2 ? 5 : 8;
       // 2.13.8: rerouting again and again without getting back on (turning round in a truck stop's lot, where there's no
       // road to start from) waits longer each time: 4 s, 8 s, 16 s ... up to a minute, instead of every 4 s
       const gap = Math.min(60000, 4000 * 2 ** (nav.rerouteStreak || 0));

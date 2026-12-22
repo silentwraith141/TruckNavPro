@@ -356,7 +356,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.18.2';
+const PAGE_VER = '2.18.3';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -2450,9 +2450,12 @@ function laneCompute(r, idx) {
     if (act.length === ls.length) { free.push({ je, u: { lo: 0, hi: N0[je] - 1 }, a: A[i0 + jw] }); continue; } // every lane will do: nothing to move over for
     spans.push({ jw, je, str, lefty, back, a: A[i0 + jw] });
   }
+  // two lanes will do at this junction, but only one of them at the next, not far on: that one already (2.18.3). With a
+  // driveway 70 m before a light the line stayed between the lanes until after the driveway (Columbia, Golden Meadows)
+  const ahead = (u, q, n, a) => { for (let k = q + 1; k < spans.length && u.hi > u.lo && spans[k].a - a < 500; k++) { const v = lanesToUse(spans[k].str, n, !spans[k].lefty); if (!v) continue; const lo = Math.max(u.lo, v.lo), hi = Math.min(u.hi, v.hi); if (lo > hi) break; u = { lo, hi }; } return u; };
   for (let q = 0; q < spans.length; q++) {
     const sp = spans[q], a0 = q ? spans[q - 1].a : -1e9;
-    for (let j = 0; j <= sp.jw; j++) { const a = A[i0 + j]; if (a < sp.a - sp.back || a <= a0) continue; const u = lanesToUse(sp.str, N0[j], !sp.lefty) || { lo: 0, hi: N0[j] - 1 }; P0[j] = (u.lo + u.hi) / 2 + 0.5; US[j] = 1; if (j <= sp.je) sp.u = u; }
+    for (let j = 0; j <= sp.jw; j++) { const a = A[i0 + j]; if (a < sp.a - sp.back || a <= a0) continue; const u = ahead(lanesToUse(sp.str, N0[j], !sp.lefty) || { lo: 0, hi: N0[j] - 1 }, q, N0[j], a); P0[j] = (u.lo + u.hi) / 2 + 0.5; US[j] = 1; if (j <= sp.je) sp.u = u; }
     for (let j = sp.jw + 1; j < m && !KN[j]; j++) P0[j] = P0[sp.jw]; // and through the junction itself
   }
   let from = -1e9; // each junction's arrows count only from the junction before it (2.17.0): with two close together the second one's lanes were used before the first (keep right, then an exit on the left: the left lanes were marked)
@@ -2493,7 +2496,7 @@ function laneCompute(r, idx) {
     if (KN[j]) continue;
     // by the lanes alone, to the first road they lead to among the next few the route meets
     if (KN[j - 1] && !RB[j]) {
-      const e = j - 1, n0 = N0[e], sp = spans.concat(free).find((q) => q.u && Math.abs(q.a - A[i0 + e]) < 25), later = US[e] && (!sp || free.includes(sp)) ? spans.find((q) => q.a > A[i0 + e] && q.a - q.back <= A[i0 + e]) : null, u = (later && lanesToUse(later.str, n0, !later.lefty)) || (sp ? sp.u : { lo: 0, hi: n0 - 1 }), from = []; /* every lane will do here, but the next junction already wants one: keep to it */ for (let l = u.lo; l <= u.hi; l++) { const o = E0[e] + (l + 0.5) * LANE_W; from.push([X[i0 + e] + NX[e] * o, Y[i0 + e] + NY[e] * o]); }
+      const e = j - 1, n0 = N0[e], sp = spans.concat(free).find((q) => q.u && Math.abs(q.a - A[i0 + e]) < 25), later = US[e] && (!sp || free.includes(sp)) ? spans.find((q) => q.a > A[i0 + e] && q.a - q.back <= A[i0 + e]) : null, u = (later && ((v) => v && ahead(v, spans.indexOf(later), n0, A[i0 + e]))(lanesToUse(later.str, n0, !later.lefty))) || (sp ? sp.u : { lo: 0, hi: n0 - 1 }), from = []; /* every lane will do here, but the next junction already wants one: keep to it */ for (let l = u.lo; l <= u.hi; l++) { const o = E0[e] + (l + 0.5) * LANE_W; from.push([X[i0 + e] + NX[e] * o, Y[i0 + e] + NY[e] * o]); }
       let f = j, got = null, rb = false; for (let tries = 0; tries < 5 && !got && !rb; tries++) {
         while (f < m && !KN[f]) { if (RB[f]) rb = true; f++; } if (f >= m || A[i0 + f] - A[i0 + e] > 1800 || rb) break;
         got = laneWay(from, NY[e], -NX[e], { x: X[i0 + f] + NX[f] * E0[f], y: Y[i0 + f] + NY[f] * E0[f], nx: NX[f], ny: NY[f], w: N0[f] * LANE_W }, (A[i0 + f] - A[i0 + e]) * 3 + 400);
