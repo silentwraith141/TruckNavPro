@@ -7,12 +7,19 @@ your job details, and a hitch assist that pops up when you back up to a trailer.
 Everything is free. After setup it needs no internet connection, no account and no subscription.
 Available in English, Deutsch, Français, Español, Italiano, Polski, Nederlands and Português (Brasil).
 
-![TruckNav Pro driving on the dashboard](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/driving.gif)
+![TruckNav Pro driving through Jefferson City, from the light look to the dark one](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/driving.gif)
 
-| | |
+| Light | Dark |
 |---|---|
-| ![Dashboard with map, music, job and company](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/dashboard.png) | ![Panels you arrange: gauges, music, vehicle](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/panels.png) |
-| ![Gauges](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/gauges.png) | ![Hitch assist](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/hitch.png) |
+| ![Dashboard with map, music, job and company, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/dashboard.png) | ![Dashboard with map, music, job and company, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/dashboard-dark.png) |
+| ![Panels you arrange: map, gauges and music, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/panels.png) | ![Panels you arrange: map, gauges and music, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/panels-dark.png) |
+| ![Gauges, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/gauges.png) | ![Gauges, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/gauges-dark.png) |
+| ![The whole map with state lines, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/states.png) | ![The whole map with state lines, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/states-dark.png) |
+
+![Hitch assist](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/hitch.png)
+
+The look follows the time of day in the game (dark from 8 PM to 6 AM), or pick one yourself: Settings → **Map style**. The
+pictures have **Detailed roads (beta)** turned on, with sample company figures.
 
 > **Unofficial fan project.** Its look is modeled on TruckNav Sim by Rares Muntean (GPL-3.0), but all the code is new.
 > It is not made or endorsed by SCS Software. The map is built from **your own game files** on your own PC.

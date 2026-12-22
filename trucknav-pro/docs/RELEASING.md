@@ -1,13 +1,12 @@
 # Making a new release
 
-The full step-by-step guide is in **TruckNavPro-GitHub-Guide.md**, which comes with each release (outside the zips).
-The short version:
+Releases publish themselves (since 2.18.1, `.github/workflows/release.yml`):
 
-1. Each release comes as one zip: **TruckNavPro-<version>-GitHub-source.zip** (this repository's files). The repository is
-   the whole app: players download GitHub's own **Source code (zip)** from the release and install or update from it.
-2. Replace this repository's files with the contents of the source zip, then commit and push in **GitHub Desktop**.
-3. On github.com: **Releases → Draft a new release**, tag **v<version>** (for example `v2.13.0`), paste the newest part of
-   `RELEASE_NOTES.md`, and click **Publish release** (no files need attaching).
+1. Put the new number in `trucknav-pro/version.json` (and `PAGE_VER` in `web/app.js`).
+2. Add a `## New in <version>` section at the top of `trucknav-pro/RELEASE_NOTES.md`, above the last one.
+3. Commit and push to `main`. GitHub runs the tests; if they pass it makes the tag `v<version>` and the release with those notes.
 
-The app's "Tell me about updates" reads the newest release's tag and offers a `.zip` attached to it, or else the release's
-**Source code (zip)**, so the tag must start with `v`. Keep the repository name `trucknav-pro`.
+Pushing without a new version number publishes nothing. If a test fails, no release is made: see the **Actions** tab.
+
+The app's "Tell me about updates" reads the newest release of the repository named in `version.json` (`repo`), so change that
+too if the repository is ever renamed. Players download the release's own **Source code (zip)**.
