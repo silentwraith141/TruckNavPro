@@ -50,7 +50,7 @@ export function createFinance({ home, log, sim }) {
   function onRaw(game, r) {
     const gp = r && r.gp; if (!game || !Array.isArray(gp) || gp.length < 14) { prev = null; return; }
     if (prev && prev.game === game) {
-      const rise = (i) => gp[i] && !prev.gp[i];
+      const rise = (i) => gp[i] !== prev.gp[i]; // the plugin turns a flag over with every event, it doesn't put it back: counting only the way up missed every second delivery, fine and toll (2.19.0)
       const gt = r.time;
       if (rise(0)) add(game, 'cancelled', gp[7], gt);
       if (rise(1)) add(game, 'delivered', gp[8], gt, r.compDst ? `${r.compDst}` : '');

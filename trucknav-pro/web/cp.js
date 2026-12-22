@@ -3,7 +3,7 @@
 // Uses the app's globals from app.js (S, SET, $, icon, esc, distStr, hmStr, clock, imperial, setTab, resize, post…).
 (function () {
   const body = document.body;
-  let mode = 'dash';           // dash | map | music | job | gauges | money | settings
+  let mode = 'dash';           // dash | map | music | job | gauges | money | log | settings
   let money = null, moneyKey = '';
   let media = null, mediaAt = 0, artKey = null;
   document.addEventListener('click', (e) => { // music app buttons
@@ -20,6 +20,7 @@
     music: { el: 'cp-music', title: 'Music', icon: 'music', desc: 'What\'s playing, with play / pause / skip' },
     job: { el: 'cp-job', title: 'Current job', icon: 'box', desc: 'Where to, pay, cargo, deadline' },
     money: { el: 'cp-money', title: 'Company', icon: 'landmark', desc: 'Bank balance and this week\'s income' },
+    log: { el: 'cp-log', title: 'Log Book', icon: 'notebook-pen', desc: 'Your driving day on a driver\'s log' },
     truck: { el: 'cp-truck', title: 'Vehicle', icon: 'truck', desc: 'Fuel, range, odometer and wear' },
     gauges: { el: 'cp-gauges', title: 'Gauges', icon: 'gauge', desc: 'Speed, engine, fuel, air, temperatures' },
     map: { el: 'mappane', title: 'Map', icon: 'map', desc: 'The navigation map (left side)', fixed: true },
@@ -150,7 +151,11 @@
   window.addEventListener('resize', () => { arrange(); fitSoon(); });
   if (window.ResizeObserver) { const ro = new ResizeObserver(fitSoon); for (const p of Object.values(PANELS)) if (!p.fixed && $(p.el)) ro.observe($(p.el)); }
   window.__fit = fit;
-  function renderAll() { renderJob(); renderMusic(true); moneyKey = ''; renderMoney(); renderTruck(); renderGauges(); fitSoon(); }
+  function renderAll() { renderJob(); renderMusic(true); moneyKey = ''; renderMoney(); renderTruck(); renderGauges(); renderLog(); fitSoon(); }
+  function renderLog() {
+    const el = $('cp-log'); if (!body.classList.contains('cp') || editing || (mode !== 'log' && (mode !== 'dash' || el.classList.contains('off')))) return;
+    LogBook.render(el, { full: mode === 'log' });
+  }
   function renderGauges() {
     const el = $('cp-gauges');
     if (!body.classList.contains('cp') || editing || (mode !== 'gauges' && el.classList.contains('off'))) return;
@@ -161,9 +166,9 @@
   function apply() {
     const on = active();
     body.classList.toggle('cp', on);
-    for (const m of ['dash', 'map', 'music', 'job', 'gauges', 'money', 'settings']) body.classList.toggle('cp-' + m, on && mode === m);
+    for (const m of ['dash', 'map', 'music', 'job', 'gauges', 'money', 'log', 'settings']) body.classList.toggle('cp-' + m, on && mode === m);
     $('dock').classList.toggle('hidden', !on);
-    $('side').classList.toggle('hidden', !on || !(mode === 'dash' || mode === 'music' || mode === 'money' || mode === 'gauges'));
+    $('side').classList.toggle('hidden', !on || !(mode === 'dash' || mode === 'music' || mode === 'money' || mode === 'gauges' || mode === 'log'));
     $('tabs').classList.toggle('hidden', on);
     $('h-expand').classList.toggle('hidden', !on || !(mode === 'dash' || mode === 'map'));
     $('h-expand').innerHTML = icon(mode === 'map' ? 'shrink' : 'expand', 22);
@@ -171,6 +176,7 @@
     document.querySelectorAll('#dock .dk').forEach((b) => b.classList.toggle('on', b.dataset.cp === mode));
     $('cp-music').classList.toggle('full', on && mode === 'music');
     $('cp-money').classList.toggle('full', on && mode === 'money');
+    $('cp-log').classList.toggle('full', on && mode === 'log');
     $('cp-gauges').classList.toggle('full', on && mode === 'gauges');
     if (on) {
       const tab = mode === 'job' ? 'trip' : mode === 'settings' ? 'settings' : 'drive';
@@ -188,6 +194,7 @@
   $('cp-music').addEventListener('click', (e) => { if (editing || e.target.closest('.mu-btn')) return; if (mode === 'dash') go('music'); });
   $('cp-job').addEventListener('click', () => { if (!editing && mode === 'dash') go('job'); });
   $('cp-truck').addEventListener('click', () => { if (!editing && mode === 'dash') go('job'); });
+  $('cp-log').addEventListener('click', (e) => { if (editing) return; if (mode === 'dash') go('log'); else LogBook.click(e, $('cp-log')); });
   $('cp-gauges').addEventListener('click', () => { if (!editing && mode === 'dash') go('gauges'); });
   $('cp-money').addEventListener('click', (e) => { if (editing || e.target.closest('input,button,form')) return; if (mode === 'dash') go('money'); });
   // the classic tab bar can still change tabs: keep the dock in step
@@ -364,7 +371,7 @@
         media = m.media; mediaAt = Date.now();
         renderMusic(prevKey !== media.key || prevPlay !== media.playing || true);
       }
-      renderJob(); renderTruck(); renderGauges();
+      renderJob(); renderTruck(); renderGauges(); renderLog();
       money = m.money || null; renderMoney();
     },
     relayout: apply,
@@ -379,7 +386,7 @@
   };
   document.addEventListener('click', () => setTimeout(topB, 0), true);
   let fitN = 0;
-  setInterval(() => { tickClock(); topB(); if (media && media.playing) renderMusic(false); if (++fitN % 2 === 0) fit(); }, 500); // re-fit as content changes (a job starts, app buttons appear)
+  setInterval(() => { tickClock(); topB(); if (media && media.playing) renderMusic(false); if (++fitN % 2 === 0) fit(); if (fitN % 10 === 0) renderLog(); }, 500); // re-fit as content changes (a job starts, app buttons appear)
   tickClock();
   apply();
 })();

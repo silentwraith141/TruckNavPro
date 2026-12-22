@@ -1,0 +1,58 @@
+{
+ "code": "9d5eaf576d53e759",
+ "version": "2.19.0",
+ "drives": {
+  "ats-columbia-pickup.ndjson.gz": {
+   "minutes": 3.3,
+   "reroutes": 2,
+   "noLine": 0,
+   "stuck": 0,
+   "wrongSide": 0,
+   "farStart": 0,
+   "gap": 0,
+   "points": 448,
+   "hitch": 1,
+   "delivered": 0,
+   "arrived": 1
+  },
+  "ets2-chios-ferry.ndjson.gz": {
+   "minutes": 5,
+   "reroutes": 0,
+   "noLine": 0,
+   "stuck": 0,
+   "wrongSide": 0,
+   "farStart": 0,
+   "gap": 0,
+   "points": 1330,
+   "hitch": 0,
+   "delivered": 0,
+   "arrived": 0
+  },
+  "ets2-kavala-road.ndjson.gz": {
+   "minutes": 3.8,
+   "reroutes": 1,
+   "noLine": 0,
+   "stuck": 0,
+   "wrongSide": 0,
+   "farStart": 0,
+   "gap": 0,
+   "points": 298,
+   "hitch": 0,
+   "delivered": 0,
+   "arrived": 0
+  },
+  "ets2-kavala-yard.ndjson.gz": {
+   "minutes": 4.3,
+   "reroutes": 1,
+   "noLine": 0,
+   "stuck": 0,
+   "wrongSide": 0,
+   "farStart": 0,
+   "gap": 0,
+   "points": 274,
+   "hitch": 1,
+   "delivered": 0,
+   "arrived": 0
+  }
+ }
+}

@@ -21,6 +21,8 @@ import { createMedia } from './media.mjs';
 import { createFinance } from './finance.mjs';
 import { createControls } from './controls.mjs';
 import { createSleepAnywhere } from './sleepanywhere.mjs';
+import { createLogbook } from './logbook.mjs';
+import { createReports } from './report.mjs';
 import { createRecorder, createLogStore, replay as replayDrive } from './recorder.mjs';
 import { createLearner, bucketOf, BUCKETS } from './learn.mjs';
 import { migrate as migrateStorage, DATA as STORE_DATA, HOME as STORE_HOME } from '../tools/storage.mjs';
@@ -78,8 +80,17 @@ const log = (...m) => {
   console.log(line);
 };
 const recorder = createRecorder({ home: STORE_HOME, log });
+const TEST_HOME = path.join(os.tmpdir(), 'tnp-test');
+const reports = createReports({ home: opt('home', null) || (SIM || REPLAY ? TEST_HOME : STORE_HOME), log });
+const logbook = createLogbook({ home: opt('home', null) || STORE_HOME, log, save: !SIM && (!REPLAY || !!opt('home', null)), place: placeName });
+// the nearest city by name, for the log book's remarks
+const cityLists = {};
+function placeName(game, x, y) {
+  if (!cityLists[game]) { try { cityLists[game] = JSON.parse(fs.readFileSync(path.join(DATA, game, 'places.json'), 'utf8')).cities.map((c) => [c.n, c.x, c.y]); } catch { cityLists[game] = []; } } // not the whole map: the other game's isn't loaded
+  let b = '', bd = 9000; for (const [n, cx, cy] of cityLists[game]) { const d = Math.hypot(cx - x, cy - y); if (d < bd) { bd = d; b = n; } } return b;
+}
 const learner = createLearner({ home: SIM || REPLAY ? path.join(os.tmpdir(), 'tnp-learn-test') : STORE_HOME, log });
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) { try { process.on(sig, () => { recorder.close('app closing'); learner.save(); setTimeout(() => process.exit(0), 300); }); } catch { /* not on this OS */ } }
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) { try { process.on(sig, () => { recorder.close('app closing'); learner.save(); logbook.save(); setTimeout(() => process.exit(0), 300); }); } catch { /* not on this OS */ } }
 
 // ------------------------------------------------------------------ map data
 const available = fs.existsSync(DATA) ? fs.readdirSync(DATA).filter((g) => fs.existsSync(path.join(DATA, g, 'meta.json'))) : [];
@@ -134,12 +145,13 @@ function applyRaw(r) {
 }
 function setHeading(b) { tele.heading = (b + 360) % 360; tele.hx = Math.sin(b * Math.PI / 180); tele.hy = -Math.cos(b * Math.PI / 180); }
 
+let logReady = true; // false while the log book is being written from the saved drives
 // play a recorded drive (server.mjs --replay <file> [--replay-speed 4] [--replay-loop])
 function startReplay() {
   const file = path.resolve(String(REPLAY));
   if (!fs.existsSync(file)) { log('replay: file not found', file); return; }
   replayDrive(file, { speed: Number(opt('replay-speed', 1)) || 1, loop: !!opt('replay-loop', false), log,
-    onLine: (line) => { try { onTeleLine(JSON.parse(line)); } catch { /* bad line */ } } });
+    onLine: (line) => { reports.line(line); try { onTeleLine(JSON.parse(line)); } catch { /* bad line */ } } });
 }
 function startTelemetry() {
   if (process.platform !== 'win32') { log('telemetry: not on Windows - use --sim to test'); return; }
@@ -155,6 +167,7 @@ function startTelemetry() {
       if (!line) continue;
       try {
         const r = JSON.parse(line);
+        if (r.groute || 'gnext' in r || r.connected) reports.line(line);
         if (!REPLAY) recorder.write(line, !!(r.groute || r.gnext || (r.connected && r.sdk)));
         if (onTeleLine(r, st)) continue;
       } catch { /* partial line */ }
@@ -170,6 +183,7 @@ function onTeleLine(r, st = teleState) {
         if ('gnext' in r) { onAdvisor(r.gnext); return true; }
         applyRaw(r);
         finance.onRaw(tele.game, r);
+        if (logReady) logbook.onRaw(tele.game, r);
         tele.hitch = r.connected ? updateHitch(hitch, r, log) : null;
         tele.park = r.connected ? updatePark(park, r, tele.job, jobCompany(), parkOpts()) : null;
         if (park.lock !== park.loggedLock) { park.loggedLock = park.lock; if (park.lock) log(`parking assist: aiming for the ${({ 2: 'easy', 19: 'medium', 20: 'hard' })[park.lock[3]] || 'kind ' + park.lock[3]} spot at ${Math.round(park.lock[0])}, ${Math.round(park.lock[1])}`); }
@@ -621,7 +635,7 @@ function yardInfo() {
 }
 const park = createPark();
 // what the game accepts as "parked": learned from each delivery (offset of the trailer point from the spot), kept per game
-const parkCalibFile = path.join(STORE_HOME, 'park-calibration.json');
+const parkCalibFile = path.join(REPLAY ? TEST_HOME : STORE_HOME, 'park-calibration.json');
 let parkSamples = {}; try { parkSamples = JSON.parse(fs.readFileSync(parkCalibFile, 'utf8')); } catch {}
 function parkOpts() {
   const g = tele.game || 'ats', gl = groute.items && groute.items[groute.items.length - 1], jc = tele.job ? jobCompany() : null;
@@ -764,6 +778,7 @@ function tick() {
       }
     } else if (nav.route) { nav.route.offCount = 0; if (Date.now() - nav.lastReroute > 15000) nav.rerouteStreak = 0; }
   }
+  if (REPLAY && globalThis.__driveCheck) globalThis.__driveCheck({ nav, tele, logbook }); // tests/drivecheck.mjs
   broadcastState();
 }
 
@@ -920,6 +935,35 @@ function serveFile(res, file) {
 const readBody = (req) => new Promise((ok) => { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch { ok({}); } }); });
 const json = (res, code, data) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
 
+// versions, status, settings the app sent and the recent log, as one text
+function diagnosticsText(b, req) {
+  const meta = available.map((g) => { try { const m = JSON.parse(fs.readFileSync(path.join(DATA, g, 'meta.json'), 'utf8')); return `${g} v${m.version} ${m.built || m.date || ''}`.trim(); } catch { return g; } }).join(', ');
+  const lines = [
+    `TruckNav Pro ${APP_VERSION}  (${new Date().toISOString()})`,
+    `PC: ${os.type()} ${os.release()} ${os.arch()}, Node ${process.version}, ${Math.round(os.totalmem() / 1e9)} GB RAM`,
+    `Game: ${tele.game || 'none'}  connected: ${!!tele.connected}  telemetry: ${!!tele.sdk}  gps plugin: ${tele.gameNav ? 'route seen' : 'no route yet'}`,
+    `Maps: ${meta || 'none'}  data folder: ${opt('data', null) ? 'custom' : 'default'}`,
+    `Route: ${nav && nav.route ? `${Math.round(nav.route.totalD || 0)} m, ${nav.source}` : 'none'}  music: ${media && media.state ? (media.state.app || 'none') : 'off'}`,
+    `Browser: ${b.ua || req.headers['user-agent'] || '?'}`,
+    `Settings: ${b.settings ? JSON.stringify(b.settings) : '(not sent)'}`,
+    `Drive recorder: ${recorder.on ? 'on' : 'off'}${recorder.current ? `, recording ${recorder.current}` : ''}, ${recorder.list().length} saved drive(s)  saved log: ${LOGS ? LOGS.current : 'off'}`,
+    ...(nav && nav.route ? (() => { // the route's prompts and where you are on it (2.12.11), to track down wrong prompts
+      const r = nav.route, pr = nav.progress, last = tele.x != null ? { x: tele.x, y: tele.y } : null;
+      return ['', '--- route ---',
+        `source ${nav.source}  to ${nav.label || '?'}  ${Math.round(r.totalD)} m, ${r.xs.length} points${r.yard ? `, yard in ${r.yard.pre} / out ${r.yard.post} points` : ''}`,
+        `you: ${pr ? `${Math.round(pr.along)} m along, ${Math.round(pr.offset)} m off, point ${pr.idx}` : '?'}${last && last.x != null ? `  at ${Math.round(last.x)}, ${Math.round(last.y)}` : ''}`,
+        `start ${Math.round(r.xs[0])}, ${Math.round(r.ys[0])}  end ${Math.round(r.xs[r.xs.length - 1])}, ${Math.round(r.ys[r.xs.length - 1])}`,
+        ...r.maneuvers.map((m) => `  ${Math.round(m.d)} m  ${m.type}${m.mod ? ' ' + m.mod : ''}${m.exitNo ? ' exit ' + m.exitNo : ''}${m.angle != null ? ` (${m.angle}°)` : ''}${m.road ? ' ' + m.road : ''}  at ${m.x}, ${m.y}`)];
+    })() : []),
+    '', '--- recent log ---', ...LOG_RING.slice(-150),
+  ];
+  return lines.join('\n');
+}
+// the map around the truck as one file ("Save map sample", and with a problem report)
+function mapSampleNow() {
+  const m = tele.game && getMap(tele.game); if (!m || tele.x == null) return null;
+  return mapSample(m.md, path.join(DATA, tele.game), tele.x, tele.y, { app: APP_VERSION, h: tele.hx != null ? [tele.hx, tele.hy] : null, route: nav.route ? { source: nav.source, label: nav.label, coords: nav.route.coords, maneuvers: nav.route.maneuvers } : null, at: new Date().toISOString() });
+}
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
@@ -950,49 +994,35 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/recorder') { // drive recorder switch and the saved drives and logs
       if (req.method === 'POST') { const b = await readBody(req); if (typeof b.on === 'boolean') recorder.setOn(b.on); }
-      return json(res, 200, { on: recorder.on, recording: recorder.current, drives: recorder.list(), logs: LOGS ? LOGS.list() : [], log: LOGS ? LOGS.current : null });
+      return json(res, 200, { on: recorder.on, recording: recorder.current, drives: recorder.list(), logs: LOGS ? LOGS.list() : [], reports: reports.list(), log: LOGS ? LOGS.current : null });
     }
-    if (p.startsWith('/api/recordings/') || p.startsWith('/api/logs/')) { // download one saved drive or log
+    if (p === '/api/logbook') return json(res, 200, { ...logbook.get(tele.game, url.searchParams.has('day') ? Number(url.searchParams.get('day')) : null), live: !!tele.sdk });
+    if (p === '/api/report' && req.method === 'POST') { // "Report a problem": save it, then { name, what } says what it was about
+      const b = await readBody(req); if (b.name) return json(res, 200, { ok: reports.say(b.name, b.what) });
+      let map = null; try { map = mapSampleNow(); } catch { /* no map here */ }
+      try { return json(res, 200, reports.save({ shot: b.shot, screen: b.screen, info: diagnosticsText(b, req), map })); } catch (e) { log('problem report: could not save', e.message); return json(res, 500, { error: e.message }); }
+    }
+    if (p.startsWith('/api/recordings/') || p.startsWith('/api/logs/') || p.startsWith('/api/reports/')) { // download one saved drive or log
       const name = decodeURIComponent(p.split('/').pop());
-      const file = p.startsWith('/api/logs/') ? (LOGS && LOGS.path(name)) : recorder.path(name);
+      const file = p.startsWith('/api/logs/') ? (LOGS && LOGS.path(name)) : p.startsWith('/api/reports/') ? reports.path(name) : recorder.path(name);
       if (!file) return json(res, 404, { error: 'not found' });
-      res.writeHead(200, { 'Content-Type': file.endsWith('.gz') ? 'application/gzip' : 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': file.endsWith('.zip') ? 'application/zip' : file.endsWith('.gz') ? 'application/gzip' : 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' });
       return fs.createReadStream(file).pipe(res);
     }
     if (p === '/api/diagnostics') { // one text to paste into a bug report: versions, status, settings the app sent, recent log
       const b = req.method === 'POST' ? await readBody(req) : {};
-      const meta = available.map((g) => { try { const m = JSON.parse(fs.readFileSync(path.join(DATA, g, 'meta.json'), 'utf8')); return `${g} v${m.version} ${m.built || m.date || ''}`.trim(); } catch { return g; } }).join(', ');
-      const lines = [
-        `TruckNav Pro ${APP_VERSION}  (${new Date().toISOString()})`,
-        `PC: ${os.type()} ${os.release()} ${os.arch()}, Node ${process.version}, ${Math.round(os.totalmem() / 1e9)} GB RAM`,
-        `Game: ${tele.game || 'none'}  connected: ${!!tele.connected}  telemetry: ${!!tele.sdk}  gps plugin: ${tele.gameNav ? 'route seen' : 'no route yet'}`,
-        `Maps: ${meta || 'none'}  data folder: ${opt('data', null) ? 'custom' : 'default'}`,
-        `Route: ${nav && nav.route ? `${Math.round(nav.route.totalD || 0)} m, ${nav.source}` : 'none'}  music: ${media && media.state ? (media.state.app || 'none') : 'off'}`,
-        `Browser: ${b.ua || req.headers['user-agent'] || '?'}`,
-        `Settings: ${b.settings ? JSON.stringify(b.settings) : '(not sent)'}`,
-        `Drive recorder: ${recorder.on ? 'on' : 'off'}${recorder.current ? `, recording ${recorder.current}` : ''}, ${recorder.list().length} saved drive(s)  saved log: ${LOGS ? LOGS.current : 'off'}`,
-        ...(nav && nav.route ? (() => { // the route's prompts and where you are on it (2.12.11), to track down wrong prompts
-          const r = nav.route, pr = nav.progress, last = tele.x != null ? { x: tele.x, y: tele.y } : null;
-          return ['', '--- route ---',
-            `source ${nav.source}  to ${nav.label || '?'}  ${Math.round(r.totalD)} m, ${r.xs.length} points${r.yard ? `, yard in ${r.yard.pre} / out ${r.yard.post} points` : ''}`,
-            `you: ${pr ? `${Math.round(pr.along)} m along, ${Math.round(pr.offset)} m off, point ${pr.idx}` : '?'}${last && last.x != null ? `  at ${Math.round(last.x)}, ${Math.round(last.y)}` : ''}`,
-            `start ${Math.round(r.xs[0])}, ${Math.round(r.ys[0])}  end ${Math.round(r.xs[r.xs.length - 1])}, ${Math.round(r.ys[r.xs.length - 1])}`,
-            ...r.maneuvers.map((m) => `  ${Math.round(m.d)} m  ${m.type}${m.mod ? ' ' + m.mod : ''}${m.exitNo ? ' exit ' + m.exitNo : ''}${m.angle != null ? ` (${m.angle}°)` : ''}${m.road ? ' ' + m.road : ''}  at ${m.x}, ${m.y}`)];
-        })() : []),
-        '', '--- recent log ---', ...LOG_RING.slice(-150),
-      ];
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(lines.join('\n'));
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(diagnosticsText(b, req));
     }
     if (p === '/api/mapsample') { // "Save map sample": the map around the truck, for a bug report (2.12.14)
       const m = tele.game && getMap(tele.game); if (!m || tele.x == null) return json(res, 400, { error: 'No map or no truck position yet' });
-      const buf = mapSample(m.md, path.join(DATA, tele.game), tele.x, tele.y, { app: APP_VERSION, h: tele.hx != null ? [tele.hx, tele.hy] : null, route: nav.route ? { source: nav.source, label: nav.label, coords: nav.route.coords, maneuvers: nav.route.maneuvers } : null, at: new Date().toISOString() });
+      const buf = mapSampleNow();
       log(`map sample saved for a bug report (${Math.round(buf.length / 1024)} KB)`);
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="trucknav-map-sample-${tele.game}.json.gz"`, 'Cache-Control': 'no-store' }); return res.end(buf);
     }
     if (p === '/api/quit' && req.method === 'POST') { // a newer TruckNav Pro starting up asks this one to make room (this PC only)
       const ra = req.socket.remoteAddress || '';
       if (!/^(::1|127\.|::ffff:127\.)/.test(ra)) return json(res, 403, { error: 'only from this PC' });
-      json(res, 200, { ok: true }); log('another TruckNav Pro is starting: closing this one'); recorder.close('app closing'); learner.save(); setTimeout(() => process.exit(0), 300); return;
+      json(res, 200, { ok: true }); log('another TruckNav Pro is starting: closing this one'); recorder.close('app closing'); learner.save(); logbook.save(); setTimeout(() => process.exit(0), 300); return;
     }
     if (p === '/api/stream') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -1166,7 +1196,7 @@ const server = http.createServer(async (req, res) => {
 
 // "Open TruckNav Pro in a window on this PC" (Setup option): opens the window launcher Setup made
 function openWindowOnPC() {
-  if (process.platform !== 'win32' || SIM) return;
+  if (process.platform !== 'win32' || SIM || REPLAY) return;
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(path.join(STORE_HOME, 'settings.json'), 'utf8').replace(/^\uFEFF/, '')); } catch {}
   const skip = path.join(STORE_HOME, 'skip-browser-once');
@@ -1187,7 +1217,7 @@ const media = createMedia({ here: HERE, sim: SIM, log });
 const controls = createControls({ home: STORE_HOME, here: HERE, sim: SIM, log,
   onAction: (action) => { for (const c of clients) send(c, 'ctl', { action }); },
   onMusic: (cmd) => media.command(cmd) });
-const finance = createFinance({ home: STORE_HOME, log, sim: SIM });
+const finance = createFinance({ home: REPLAY ? opt('home', TEST_HOME) : STORE_HOME, /* a played-back drive isn't money earned */ log, sim: SIM });
 const sleepAny = createSleepAnywhere({ home: STORE_HOME, here: HERE, log });
 media.changed = () => broadcastState();
 
@@ -1229,9 +1259,12 @@ server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   log(`TruckNav Pro running. Maps: ${available.join(', ')}`);
   log(`On your iPad, open:  ${ips.map((ip) => `http://${ip}:${PORT}`).join('   or   ') || `http://<this PC's IP>:${PORT}`}`);
-  if (sim.on) simInit();
+  if (sim.on) { simInit(); logbook.sample(tele.game, tele.time); }
   else if (REPLAY) startReplay();
-  else startTelemetry();
+  else {
+    startTelemetry();
+    if (recorder.list().length) { logReady = false; logbook.fromDrives(recorder.list().map((d) => recorder.path(d.name)).filter(Boolean).reverse()).catch(() => {}).finally(() => { logReady = true; }); }
+  }
   openWindowOnPC();
   setInterval(tick, 200);
 });

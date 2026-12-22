@@ -33,6 +33,10 @@ jobs:
         if: steps.v.outputs.new == 'yes'
         working-directory: trucknav-pro
         run: node tests/run-all.mjs
+      - name: Were the saved drives checked with this code? # GitHub has no maps: they're played before the push (docs/RELEASING.md)
+        if: steps.v.outputs.new == 'yes'
+        working-directory: trucknav-pro
+        run: node tests/drivecheck.mjs --verify
       - name: Publish
         if: steps.v.outputs.new == 'yes'
         run: |

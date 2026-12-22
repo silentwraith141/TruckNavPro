@@ -14,6 +14,7 @@ Available in English, Deutsch, Français, Español, Italiano, Polski, Nederlands
 | ![Dashboard with map, music, job and company, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/dashboard.png) | ![Dashboard with map, music, job and company, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/dashboard-dark.png) |
 | ![Panels you arrange: map, gauges and music, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/panels.png) | ![Panels you arrange: map, gauges and music, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/panels-dark.png) |
 | ![Gauges, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/gauges.png) | ![Gauges, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/gauges-dark.png) |
+| ![Log Book, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/logbook.png) | ![Log Book, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/logbook-dark.png) |
 | ![The whole map with state lines, light](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/states.png) | ![The whole map with state lines, dark](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/states-dark.png) |
 
 ![Hitch assist](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/hitch.png)
@@ -155,7 +156,7 @@ A small background helper can do these for you while ATS or ETS2 is running. The
 ### Dashboard (CarPlay style)
 
 The home screen is made of panels: **Map**, **Music**, **Current job** and **Company** to start with, plus **Vehicle** (fuel, range,
-odometer, wear) and **Gauges** you can add. Tap **+ Add** (bottom right) to add a panel, and **Edit** to arrange them (tap **Done** when finished):
+odometer, wear), **Gauges** and **Log Book** you can add. Tap **+ Add** (bottom right) to add a panel, and **Edit** to arrange them (tap **Done** when finished):
 
 - **Size**: each panel has **Small**, **Medium** and **Large**. Beside the map, Small is half the column (a square), Medium is the
   full column width, and Large is the full width and twice as tall. With no map (or under the map on a portrait iPad), the panels
@@ -176,6 +177,19 @@ TruckNav Pro reads it from your latest save, checking for a new save every 10 se
 **Make saves readable** on the company screen while the game is closed (it sets `uset g_save_format "2"` in your game's `config.cfg`,
 finding your Documents folder by itself, OneDrive included, and keeps a backup). The balance updates whenever the game saves
 (autosaves, or press F6 for a quick save). Or type the balance in once and it's kept up to date from the payments.
+
+### Log Book
+The notebook button in the dock opens your **driver's daily log**. It writes itself from what the game sends:
+- **Driving**: the truck moves (a stop of less than 10 game minutes, like a red light, stays driving). **On duty**: stopped with the
+  engine running. **Off duty**: stopped with the engine off. **Sleeper**: you slept, or slept on a ferry.
+- **Remarks**: pickups, deliveries, fuel, fines, ferries and sleep, numbered on the grid. Tap one to find it.
+- The arrows turn the page. Tap a bar on the right to open that day. Days are in-game days.
+Add the small version to the home screen with **+ Add → Log Book**.
+
+### Report a problem
+Tap the speech bubble under the zoom buttons when something looks wrong. It saves the last 2 minutes of your drive, a picture, the
+log and the map around you as one zip on your PC, and nothing leaves it. Download it in **Settings → Features → Saved reports, drives
+and logs** and attach it to an issue on GitHub. The switch for the button is in the same place.
 
 ### Gauges
 
@@ -354,7 +368,7 @@ Every extra can be switched on or off:
   on the PC in `%LOCALAPPDATA%\TruckNavPro\recordings`, a few MB per hour. A drive can be played back exactly
   (`node server\server.mjs --replay <file>`), so a problem you hit can be reproduced and fixed.
 - **Saved logs**: the app log of the last 10 sessions is kept in `%LOCALAPPDATA%\TruckNavPro\logs`.
-  **Saved drives and logs** in Settings → Features lists both, with download links.
+  **Saved reports, drives and logs** in Settings → Features lists both, with download links.
 
 ### Button box, wheel and keyboard
 

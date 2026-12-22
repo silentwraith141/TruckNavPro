@@ -131,13 +131,37 @@
     const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
     const when = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const list = (arr, base, cur) => (arr && arr.length ? arr.map((f) => `<a class="saved-row" href="${base}${encodeURIComponent(f.name)}" download="${f.name}"><span><b data-noi18n>${when(f.modified)}</b><small>${size(f.bytes)}${f.name === cur ? ' · ' + tr_('now') : ''}</small></span>${window.icon ? icon('download', 18) : ''}</a>`).join('') : `<p class="note">${tr_('None yet')}</p>`);
-    box.innerHTML = `<div class="diag-card"><div class="diag-hd"><b>${tr_('Saved drives and logs')}</b><button class="diag-x" aria-label="${tr_('Close')}">✕</button></div>
-      <p>${tr_('These stay on your PC. Attach a drive or a log to a bug report so the problem can be played back.')}</p>
-      ${!j ? `<p class="note">${tr_('Could not reach TruckNav Pro')}</p>` : `<h4>${tr_('Drives')}</h4>${list(j.drives, '/api/recordings/', j.recording)}<h4>${tr_('App logs')}</h4>${list(j.logs, '/api/logs/', j.log)}`}</div>`;
+    box.innerHTML = `<div class="diag-card"><div class="diag-hd"><b>${tr_('Saved reports, drives and logs')}</b><button class="diag-x" aria-label="${tr_('Close')}">✕</button></div>
+      <p>${tr_('These stay on your PC. Attach a report, a drive or a log to a bug report so the problem can be played back.')}</p>
+      ${!j ? `<p class="note">${tr_('Could not reach TruckNav Pro')}</p>` : `<h4>${tr_('Problem reports')}</h4>${list(j.reports, '/api/reports/', '')}<h4>${tr_('Drives')}</h4>${list(j.drives, '/api/recordings/', j.recording)}<h4>${tr_('App logs')}</h4>${list(j.logs, '/api/logs/', j.log)}`}</div>`;
     document.body.appendChild(box);
     box.querySelector('.diag-x').onclick = () => box.remove();
     box.onclick = (e) => { if (e.target === box) box.remove(); };
   }
 
-  window.Extras = { plannerWarnings, speedCheck, awakeSync, checkUpdate, diagnostics, savedFiles, get update() { return upd; } };
+  // ---------------------------------------------------------------- report a problem (2.19.0)
+  // One tap: the PC keeps the last 2 minutes of the drive, this picture and the log together (server/report.mjs)
+  function picture() {
+    const a = document.getElementById('map'), b = document.getElementById('map-ov'); if (!a || !a.width) return null;
+    const k = Math.min(1, 1600 / a.width), c = document.createElement('canvas'), bar = 84; c.width = Math.round(a.width * k); c.height = Math.round(a.height * k) + bar;
+    const x = c.getContext('2d'); x.fillStyle = '#111'; x.fillRect(0, 0, c.width, c.height); x.drawImage(a, 0, 0, c.width, c.height - bar); if (b && b.width) x.drawImage(b, 0, 0, c.width, c.height - bar);
+    const tx = (id) => { const e = document.getElementById(id); return e && e.offsetParent !== null ? e.textContent.trim() : ''; };
+    x.fillStyle = '#fff'; x.font = '600 24px sans-serif'; x.fillText([tx('m-dist'), tx('m-text'), tx('m-then-text')].filter(Boolean).join(' · ') || 'No directions showing', 16, c.height - 50, c.width - 32);
+    x.fillStyle = '#bbb'; x.font = '20px sans-serif'; x.fillText(`${new Date().toLocaleString()} · ${tx('speed-v')} ${tx('speed-u')} · ${tx('c-info')} · v${PAGE_VER}`, 16, c.height - 18, c.width - 32);
+    try { return c.toDataURL('image/jpeg', 0.82); } catch { return null; }
+  }
+  let repT = 0, repBusy = false;
+  async function report() {
+    if (repBusy) return; repBusy = true;
+    const send = (body) => fetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    const settings = { ...SET, profile: P() }; delete settings.profiles; const n = S.nav, r = S.route;
+    let j = null; try { j = await send({ shot: picture(), ua: navigator.userAgent, settings, screen: { size: [innerWidth, innerHeight], view: S.view, truck: S.truck, nav: n, route: r ? { id: r.id, n: r.n, idx: n && n.idx } : null } }); } catch { /* below */ } finally { repBusy = false; }
+    if (!j || !j.ok) { toast(tr_('Could not save the report')); return; }
+    const box = document.getElementById('reported'), hide = () => box.classList.add('hidden');
+    box.innerHTML = `<b>${tr_('Report saved on your PC')}</b><small>${tr_('What was it about? You can skip this.')}</small><div class="rp-row">${['Wrong directions', 'Blue line', 'Road or map', 'Something else'].map((s) => `<button class="btn" data-w="${s}">${tr_(s)}</button>`).join('')}</div>`;
+    box.classList.remove('hidden'); clearTimeout(repT); repT = setTimeout(hide, 12000);
+    box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; send({ name: j.name, what: b.dataset.w }).catch(() => {}); clearTimeout(repT); hide(); toast(tr_('Thanks, added to the report')); };
+  }
+
+  window.Extras = { report, plannerWarnings, speedCheck, awakeSync, checkUpdate, diagnostics, savedFiles, get update() { return upd; } };
 })();

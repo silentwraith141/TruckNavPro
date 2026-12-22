@@ -8,6 +8,18 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
 maps once, from the game files you already unpacked: allow about half an hour for each game.
 
+## New in 2.19.0
+- **Log Book.** A new screen and home panel that look like a driver's daily log, made easy to read: the 24-hour grid with Off duty,
+  Sleeper, Driving and On duty, the hours of each, numbered remarks (pickups, deliveries, fuel, fines, ferries, sleep) and your
+  driving over the last 7 days. It fills in by itself while you drive, and starts with the drives the drive recorder still has.
+  Open it with the notebook button in the dock, or add the panel with **+ Add**.
+- **Report a problem with one tap.** The new button under the map's zoom buttons saves the last 2 minutes of your drive, a picture,
+  the log and the map around you as one file on your PC. Nothing is sent anywhere. Find them under Settings → Features → Saved
+  reports, drives and logs. You can put it on a wheel or button box button, or turn it off.
+- **The "Next stop" bar no longer covers your speed** on an iPad: the speed and the warnings move up above it.
+- **Company:** every second delivery, fine, toll and ferry was missed. They all count now.
+- **Checked against real drives.** Before each release, saved drives are played through the app and compared with the last good result.
+
 ## New in 2.18.3
 Run Update. It redraws a few road surfaces: about 5 to 10 minutes for each game, not a full rebuild.
 - **Directions stay until you're at the pickup.** The blue line and the last turn used to disappear when the trailer was within

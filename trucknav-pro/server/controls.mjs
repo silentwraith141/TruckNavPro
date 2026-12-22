@@ -9,7 +9,7 @@ export const ACTIONS = [
   // [id, where it runs]
   ['zoom_in', 'screen'], ['zoom_out', 'screen'], ['auto_zoom', 'screen'], ['follow', 'screen'], ['overview', 'screen'],
   ['view3d', 'screen'], ['north_up', 'screen'], ['voice', 'screen'], ['repeat', 'screen'],
-  ['scr_dash', 'screen'], ['scr_map', 'screen'], ['scr_gauges', 'screen'], ['scr_music', 'screen'], ['scr_job', 'screen'],
+  ['scr_dash', 'screen'], ['scr_map', 'screen'], ['scr_gauges', 'screen'], ['scr_music', 'screen'], ['scr_job', 'screen'], ['scr_log', 'screen'], ['report', 'screen'],
   ['music_play', 'pc'], ['music_next', 'pc'], ['music_prev', 'pc'],
 ];
 const IDS = new Set(ACTIONS.map((a) => a[0]));

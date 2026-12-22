@@ -20,7 +20,7 @@ const DEFAULTS = {
   hudSize: 48, markerSize: 40, tripFont: 18, uiScale: 100, labelScale: 0, routeTime: 'real', drivingHud: true, northUp: false, layout: 'auto',
   // Features (Settings → Features): every one can be switched off
   hitchAssist: true, parkAssist: true, yardZoom: true, spotZoom: true, exitNumbers: true, learnEta: true, trueWidths: true, smoothRoads: true, bridges: true, laneRoute: true, turnHold: true, hookWait: true, yardRoutes: true, laneVoice: true, roadDir: true, laneNow: true, roundabouts: true, defZoom: 0, assistOnReverse: true, junctionSurfaces: true, roadSurfaces: true, fuelPlan: true, sleepPlan: true, weighAlerts: true, speedWarn: true, speedOver: 5, speedChime: false,
-  keepAwake: true, updateCheck: true, updateDismissed: '', hwControls: true, lang: '',
+  keepAwake: true, updateCheck: true, updateDismissed: '', reportBtn: true, hwControls: true, lang: '',
 };
 let SET = load();
 function load() {
@@ -229,7 +229,7 @@ function splitScripts(text) {
 }
 // a button box / wheel / keyboard press assigned in Settings → Features → Controls
 const ACTION_NAMES = { zoom_in: 'Zoom in', zoom_out: 'Zoom out', auto_zoom: 'Auto zoom', follow: 'Follow route', overview: 'Route overview', view3d: '2D / 3D map', north_up: 'North up / heading up',
-  voice: 'Voice on / off', repeat: 'Repeat the next direction', scr_dash: 'Show the dashboard', scr_map: 'Show the full map', scr_gauges: 'Show gauges', scr_music: 'Show music', scr_job: 'Show job & truck',
+  voice: 'Voice on / off', repeat: 'Repeat the next direction', scr_dash: 'Show the dashboard', scr_map: 'Show the full map', scr_gauges: 'Show gauges', scr_music: 'Show music', scr_job: 'Show job & truck', scr_log: 'Show the log book', report: 'Report a problem',
   music_play: 'Play / pause music', music_next: 'Next song', music_prev: 'Previous song' };
 function runAction(a) {
   const click = (id) => { const el = $(id); if (el) el.click(); };
@@ -240,7 +240,7 @@ function runAction(a) {
     case 'follow': click('recenter'); break; case 'overview': click('h-overview'); break; case 'view3d': click('h-3d'); break; case 'north_up': click('h-north'); break;
     case 'voice': click('h-voice'); toast(P().voiceNav ? 'Voice on' : 'Voice off'); break;
     case 'repeat': { const n = S.nav; if (n && n.next && !n.arrived) { const lc = (t) => t.replace(/^./, (c) => c.toLowerCase()); say(`In ${spokenDist(n.next.dist)}, ${lc(maneuverText(n.next, n.label, true))}`, true); } else if (n && n.arrived) say(`You have arrived`, true); break; }
-    case 'scr_dash': dock('dash'); break; case 'scr_map': dock('map'); break; case 'scr_gauges': dock('gauges'); break; case 'scr_music': dock('music'); break; case 'scr_job': dock('job'); break;
+    case 'scr_dash': dock('dash'); break; case 'scr_map': dock('map'); break; case 'scr_gauges': dock('gauges'); break; case 'scr_music': dock('music'); break; case 'scr_job': dock('job'); break; case 'scr_log': dock('log'); break; case 'report': if (window.Extras) Extras.report(); break;
   }
 }
 // which lanes to use, said with the turn (2.12.6): "the right 2 lanes", from the junction's lane arrows; '' when any lane will do
@@ -362,7 +362,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.18.3';
+const PAGE_VER = '2.19.0';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -540,12 +540,14 @@ function updateDrive() {
     $('nextstop').innerHTML = `<span class="ns-ic">${icon('map-pin', 18)}</span><div class="ns-name"><small>${nx.pin ? 'Next: in-game pin' : 'Next stop'}</small><b data-noi18n>${esc(nx.label)}</b></div>${when}<div class="eta"><b>${dur}</b><small>${e.h ? 'hrs' : 'min'}</small></div><div class="eta"><b>${esc(d.v)}</b><small>${d.u}</small></div>`;
     { const h = $('nextstop').offsetHeight; if (h) document.body.style.setProperty('--ns-h', `${h + 8}px`); }
   }
+  liftOver(nx ? $('nextstop') : null);
   $('c-chev').innerHTML = icon(S.sheet ? 'chevron-down' : 'chevron-up', 18);
   // hud
   $('h-voice').innerHTML = icon(P().voiceNav ? 'volume-2' : 'volume-x', 22); $('h-voice').classList.toggle('on', P().voiceNav);
   $('h-north').innerHTML = icon(SET.northUp ? 'compass' : 'navigation', 22); $('h-north').classList.toggle('on', SET.northUp);
   $('h-3d').textContent = SET.view3d ? '3D' : '2D'; $('h-3d').classList.toggle('on', !!SET.view3d);
   $('h-overview').innerHTML = icon('maximize', 22); $('h-overview').classList.toggle('on', S.overview);
+  $('h-report').innerHTML = icon('message-square-warning', 22); $('h-report').classList.toggle('hidden', SET.reportBtn === false);
   $('h-in').innerHTML = icon('plus', 22); $('h-out').innerHTML = icon('minus', 22);
   $('recenter').classList.toggle('hidden', (S.follow && !S.overview) || S.tab !== 'drive');
   $('zoom-auto').classList.toggle('hidden', S.zoomHold == null || !S.follow || S.overview || S.tab !== 'drive');
@@ -873,10 +875,11 @@ function renderSettings(target = null) {
       ${u && u.newer ? row('Get the update', 'Download the new zip, run TruckNav Pro Setup from it and click Update', `<a class="btn primary" href="${esc(u.url || '#')}" target="_blank" rel="noopener">${icon('download', 16)}Open</a>`) : ''}
       ${row('Check now', '', `<button class="btn" id="upd-now">${icon('refresh-cw', 16)}Check</button>`)}
       ${row('Running version', (S.ver || S.serverVer) && (S.ver || S.serverVer) !== PAGE_VER ? 'The page and the server differ: close TruckNav Pro and start it again' : 'The app on this screen and the TruckNav Pro server on your PC', `<b>${esc(window.t('App {v}', { v: PAGE_VER }))} · ${esc(window.t('Server {v}', { v: S.ver || S.serverVer || '?' }))}</b>`)}
+      ${row('Report button on the map', 'One tap saves the last 2 minutes of your drive, a picture and the log on your PC, to send with a problem', tog('reportBtn', 's'))}
       ${row('Copy diagnostics', 'Versions, status and the recent log, for a bug report', `<button class="btn" id="diag-btn">${icon('clipboard', 16)}Show</button>`)}
       ${row('Drive recorder', S.recorder ? (S.recorder.on ? (S.recorder.recording ? 'Recording this drive' : 'Saves your last 5 drives on the PC, so a problem can be played back exactly') : 'Off') : 'Saves your last 5 drives on the PC, so a problem can be played back exactly', `<button class="toggle${!S.recorder || S.recorder.on ? ' on' : ''}" id="rec-tog"></button>`)}
       ${row('Save map sample', 'The map around your truck (6 × 6 km) as one file, to send with a problem about roads, junctions or a route', `<a class="btn" href="/api/mapsample" download>${icon('download', 16)}Save</a>`)}
-      ${row('Saved drives and logs', 'Download them from the PC to attach to a bug report', `<button class="btn" id="saved-btn">${icon('download', 16)}Show</button>`)}</div></div>`;
+      ${row('Saved reports, drives and logs', 'Download them from the PC to attach to a bug report', `<button class="btn" id="saved-btn">${icon('download', 16)}Show</button>`)}</div></div>`;
     if (!S.recorderAt || Date.now() - S.recorderAt > 5000) { S.recorderAt = Date.now(); fetch('/api/recorder').then((r) => r.json()).then((j) => { S.recorder = j; if (setView === 'features') renderSettings(); }).catch(() => {}); }
   } else if (setView === 'controls') {
     const c = S.controls;
@@ -890,7 +893,7 @@ function renderSettings(target = null) {
         ${c.many && c.many.length ? `<p class="note">${esc(t('Only the first 32 buttons of a controller can be read. Higher buttons on {names} won\'t work yet.', { names: c.many.join(', ') }))}</p>` : ''}
         <div class="set-sec"><h3>Map</h3><div class="set-group">${rowsFor(['zoom_in', 'zoom_out', 'auto_zoom', 'follow', 'overview', 'view3d', 'north_up'])}</div></div>
         <div class="set-sec"><h3>Voice</h3><div class="set-group">${rowsFor(['voice', 'repeat'])}</div></div>
-        <div class="set-sec"><h3>Screens</h3><div class="set-group">${rowsFor(['scr_dash', 'scr_map', 'scr_gauges', 'scr_music', 'scr_job'])}</div></div>
+        <div class="set-sec"><h3>Screens</h3><div class="set-group">${rowsFor(['scr_dash', 'scr_map', 'scr_gauges', 'scr_music', 'scr_job', 'scr_log', 'report'])}</div></div>
         <div class="set-sec"><h3>Music</h3><div class="set-group">${rowsFor(['music_play', 'music_next', 'music_prev'])}</div></div>
         <p class="note">A button does one job: assigning it again moves it. Keyboard keys only work for the keys you assign; TruckNav Pro doesn't watch other typing.</p>`;
     }
@@ -1020,6 +1023,18 @@ async function runSearch(q) {
   $('s-results').querySelectorAll('[data-stop]').forEach((b) => (b.onclick = async () => { if (await post('/api/stops', { op: 'add', target: target(list[+b.dataset.stop]) })) { closeSearch(); toast('Stop added'); openSheet('stops'); } }));
 }
 let toastT = 0;
+// the next stop's bar is wide: on a narrow map (an iPad with panels) it lay over the speed and the warnings beside it.
+// Whatever it would cover moves up above it (2.19.0)
+function liftOver(bar) {
+  const b = bar && bar.getBoundingClientRect();
+  for (const [id, v] of [['speedwrap', '--lift-l'], ['warnings', '--lift-r']]) {
+    const el = $(id), r = el.getBoundingClientRect(), hit = b && b.width && r.width && r.left < b.right + 6 && r.right > b.left - 6, now = parseFloat(document.body.style.getPropertyValue(v)) || 0;
+    const need = hit ? Math.max(0, Math.round(r.bottom + now - b.top + 8)) : 0; if (need !== now) { if (need) document.body.style.setProperty(v, `${need}px`); else document.body.style.removeProperty(v); }
+  }
+  { // a tall stack of warnings steps to the left of the map buttons instead of lying on them
+    const w = $('warnings'), r = w.getBoundingClientRect(), h = $('hud').getBoundingClientRect(); const on = r.height > 0 && r.top < h.bottom + 6, s = $('speedwrap').getBoundingClientRect(); w.classList.toggle('aside', on);
+    const room = on && s.width && r.bottom > s.top && r.top < s.bottom ? Math.max(170, Math.floor(h.left - s.right - 20)) : 0, v = room ? `${room}px` : ''; if (w.style.maxWidth !== v) w.style.maxWidth = v; } // and beside the speed, not over it
+}
 function toast(msg, ms = 2500) { $('toast').textContent = msg; $('toast').classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.add('hidden'), ms); }
 let statusOn = false;
 function showStatus(t, s) { $('status-t').textContent = t; $('status-s').textContent = s || ''; $('status').classList.toggle('hidden', S.tab !== 'drive'); statusOn = true; }
@@ -2929,6 +2944,7 @@ $('h-north').onclick = () => { SET.northUp = !SET.northUp; save(); };
 $('h-3d').onclick = () => { SET.view3d = !SET.view3d; save(); S.dirty = true; };
 $('h-overview').onclick = () => { if (!S.route) return; S.overview = !S.overview; S.follow = !S.overview; updateDrive(); S.dirty = true; };
 $('h-in').onclick = () => zoomBy(-1); $('h-out').onclick = () => zoomBy(1);
+$('h-report').onclick = () => Extras.report();
 $('zoom-auto').onclick = () => { S.zoomHold = null; S.userZoom = 0; updateDrive(); S.dirty = true; };
 $('recenter').onclick = () => { S.follow = true; S.overview = false; S.userZoom = 0; updateDrive(); S.dirty = true; };
 
