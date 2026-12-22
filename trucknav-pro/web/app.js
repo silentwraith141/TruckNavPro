@@ -356,7 +356,7 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.18.1';
+const PAGE_VER = '2.18.2';
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -1574,7 +1574,9 @@ function decodeTile(level, key, data) {
   const raw = [];
   for (let [cls, ln, enc, left, right, flags, shL, shR, off, s0, s1] of data.r || []) {
     let pts = level === 0 && SET.smoothRoads !== false ? smoothLine(dec(enc)) : dec(enc);
-    if (level === 0 && (s0 || s1)) pts = shiftLine(pts, s0 || 0, s1 || 0); // lined up with the junction lanes (map surfaces 8, tools/surfaces.mjs rule 15) line(pts, roads[cls]); lanes[cls] += Math.max(1, ln); counts[cls]++;
+    if (level === 0 && (s0 || s1)) pts = shiftLine(pts, s0 || 0, s1 || 0); // lined up with the junction lanes (map surfaces 8, tools/surfaces.mjs rule 15)
+    line(pts, roads[cls]); // the roads of the zoomed-out map (2.18.2: these had ended up behind a comment in 2.15.0, and every road was gone from there out)
+    lanes[cls] += Math.max(1, ln); counts[cls]++;
     if (left === undefined) continue;
     raw.push({ pts, cls, left, right, flags, off: off > 0 || (off < 0 && left > 0 && right > 0) ? off : 0, unknown: left < 0 || right < 0, sl: shL != null && shL >= 0 ? shL : (cls === 0 ? 1.5 : 0.6), sr: shR != null && shR >= 0 ? shR : (cls === 0 ? 1.5 : 0.6) });
   }
@@ -1825,7 +1827,7 @@ function getNature(level, key) {
   if (t) { t.used = performance.now(); return t.data; }
   if (inflight.has(id) || inflight.size > 12) return null;
   inflight.add(id);
-  fetch(`/nature/${S.game}/N${level}/${key}.json`).then((r) => r.json()).then((d) => { if (S.nature) { S.tiles.set(id, { data: decodeNature(level, key, d), used: performance.now() }); S.dirty = true; } }).catch(() => {}).finally(() => inflight.delete(id));
+  fetch(`/nature/${S.game}/N${level}/${key}.json?v=${PAGE_VER}`).then((r) => r.json()).then((d) => { if (S.nature) { S.tiles.set(id, { data: decodeNature(level, key, d), used: performance.now() }); S.dirty = true; } }).catch(() => {}).finally(() => inflight.delete(id));
   return null;
 }
 const inflight = new Set();

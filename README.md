@@ -227,8 +227,9 @@ Warnings for low fuel, needing rest and late deliveries appear on the right edge
 
 ### State lines
 
-Zoomed out, the map shows state and province lines (dashed) and country borders (solid), from Natural Earth like the
-water layer. Settings → Map details by zoom → **State lines** sets the zoom where they appear: they show at that zoom
+Zoomed out, the map shows state and province lines (dashed) and country borders (solid). Their shapes come from
+Natural Earth like the water layer, moved to where the game's own roads cross from one state or country into the next, so
+every town is on the right side. Settings → Map details by zoom → **State lines** sets the zoom where they appear: they show at that zoom
 and further out, and 0% turns them off.
 
 ### Junctions and interchanges

@@ -6,12 +6,14 @@
 // doesn't depend on anyone's game files.
 //
 // usage: node tools/build-nature.mjs <dir with Natural Earth .geojson files> [outDir]
+//        node tools/build-nature.mjs --borders [outDir]   only renew the state lines and country borders
 
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { toGame } from './projection.mjs';
 
+const BORDERS_ONLY = process.argv[2] === '--borders';
 const SRC = process.argv[2];
 const OUT = process.argv[3] || path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'nature');
 if (!SRC) { console.error('usage: build-nature.mjs <natural-earth-geojson-dir> [outDir]'); process.exit(1); }
@@ -157,14 +159,7 @@ function build(game) {
     }
   }
   // borders: state / province lines (US, Canada, Mexico for ATS) and country borders, for the zoomed-out map
-  const borders = [];
-  if (game === 'ats') for (const f of read('ne_10m_admin_1_states_provinces_lines')) {
-    const pr = f.properties; if (pr.FEATURECLA !== 'Admin-1 boundary' || !/^(USA|CAN|MEX)$/.test(pr.ADM0_A3 || '')) continue;
-    for (const l of linesOf(f.geometry || {})) if (l.some(inBox)) borders.push({ kind: 0, pts: proj(l) });
-  }
-  for (const f of read('ne_10m_admin_0_boundary_lines_land')) {
-    for (const l of linesOf(f.geometry || {})) if (l.some(inBox)) borders.push({ kind: 1, pts: proj(l) });
-  }
+  const borders = fitted(game);
   log(game, `${polys.length} areas, ${lines.length} rivers, ${borders.length} border lines`);
 
   // desert/forest polygons are hand-drawn regions: keep them soft, drop tiny ones
@@ -195,13 +190,7 @@ function build(game) {
         for (const piece of clipLine(pts, tx * lv.size, ty * lv.size, (tx + 1) * lv.size, (ty + 1) * lv.size)) tile(tx, ty).l.push([ln.w | (ln.intermittent ? 128 : 0), enc(piece, tx * lv.size, ty * lv.size)]);
       }
     }
-    for (const bd of borders) {
-      const pts = simplify(bd.pts, lv.tol, false);
-      const [a, b, c, d] = bbox(pts);
-      for (let tx = Math.floor(a / lv.size); tx <= Math.floor(c / lv.size); tx++) for (let ty = Math.floor(b / lv.size); ty <= Math.floor(d / lv.size); ty++) {
-        for (const piece of clipLine(pts, tx * lv.size, ty * lv.size, (tx + 1) * lv.size, (ty + 1) * lv.size)) tile(tx, ty).b.push([bd.kind, enc(piece, tx * lv.size, ty * lv.size)]);
-      }
-    }
+    for (const bd of borders) borderTiles(bd, lv, (tx, ty) => tile(tx, ty).b);
     const dir = path.join(outDir, `N${li}`); fs.mkdirSync(dir, { recursive: true });
     let bytes = 0; const keys = [];
     for (const [k, t] of tiles) {
@@ -215,5 +204,31 @@ function build(game) {
   fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ version: 2, source: 'Natural Earth (public domain)', levels: index }));
 }
 
-for (const g of Object.keys(GAMES)) build(g);
+// the state lines and country borders (2.18.2): the real outlines, moved to where the game has them (tools/borders/fit.py)
+function fitted(game) {
+  return JSON.parse(fs.readFileSync(new URL(`./borders/${game}.json`, import.meta.url), 'utf8')).lines.map(([kind, , , e]) => { const pts = []; let x = 0, y = 0; for (let i = 0; i < e.length; i += 2) { x += e[i]; y += e[i + 1]; pts.push(x, y); } return { kind, pts }; });
+}
+function encodeLine(pts, ox, oy) { const o = new Array(pts.length); let px = 0, py = 0; for (let i = 0; i < pts.length; i += 2) { const x = Math.round(pts[i] - ox), y = Math.round(pts[i + 1] - oy); o[i] = x - px; o[i + 1] = y - py; px = x; py = y; } return o; }
+function borderTiles(bd, lv, listOf) {
+  const pts = simplify(bd.pts, lv.tol, false), [a, b, c, d] = bbox(pts);
+  for (let tx = Math.floor(a / lv.size); tx <= Math.floor(c / lv.size); tx++) for (let ty = Math.floor(b / lv.size); ty <= Math.floor(d / lv.size); ty++) {
+    for (const piece of clipLine(pts, tx * lv.size, ty * lv.size, (tx + 1) * lv.size, (ty + 1) * lv.size)) listOf(tx, ty).push([bd.kind, encodeLine(piece, tx * lv.size, ty * lv.size)]);
+  }
+}
+// "--borders": only swaps the border lines in the layer that's there (no Natural Earth files needed)
+function bordersOnly(game) {
+  const outDir = path.join(OUT, game), ix = JSON.parse(fs.readFileSync(path.join(outDir, 'index.json'), 'utf8')), borders = fitted(game);
+  LEVELS.forEach((lv, li) => {
+    const dir = path.join(outDir, `N${li}`), lists = new Map(), keys = new Set(ix.levels[li].tiles); let n = 0;
+    for (const bd of borders) borderTiles(bd, lv, (tx, ty) => { const k = `${tx}_${ty}`; if (!lists.has(k)) lists.set(k, []); return lists.get(k); });
+    for (const k of new Set([...keys, ...lists.keys()])) {
+      const f = path.join(dir, `${k}.json.gz`), t = keys.has(k) ? JSON.parse(zlib.gunzipSync(fs.readFileSync(f))) : { p: [], l: [], b: [] }, b = lists.get(k) || []; if (JSON.stringify(t.b || []) === JSON.stringify(b)) continue;
+      t.b = b; n++; if (!keys.has(k)) { keys.add(k); ix.levels[li].tiles.push(k); } fs.writeFileSync(f, zlib.gzipSync(JSON.stringify(t), { level: 9 }));
+    }
+    log(game, `N${li}: border lines renewed in ${n} tiles`);
+  });
+  fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify(ix));
+}
+
+for (const g of Object.keys(GAMES)) (BORDERS_ONLY ? bordersOnly : build)(g);
 log('done ->', OUT);

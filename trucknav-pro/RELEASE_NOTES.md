@@ -8,6 +8,15 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
 maps once, from the game files you already unpacked: allow about half an hour for each game.
 
+## New in 2.18.2
+No map rebuild needed coming from 2.18.
+- **State lines are complete and where the game has them.** Many were missing altogether, like California-Nevada and
+  Missouri-Illinois, and the rest came from real-world maps, while the game moves places around: Reno sat in California and
+  St. Louis in Illinois. Now each line runs through the spots where the game's own roads cross from one state into the next.
+  The same goes for the country borders in Euro Truck Simulator 2.
+- **Roads are back on the zoomed-out map.** Since 2.15 they disappeared once you zoomed out past the close-up view. Smaller
+  roads can still show gaps there; those close the next time your map is rebuilt.
+
 ## New in 2.18.1
 - **"Update available" works again.** The app looked for new versions at an address that doesn't exist, so it never told you
   about one. From this version on it checks the right place. (Older versions can't: download this one by hand, once.)

@@ -26,6 +26,7 @@ const tests = [
   ['routelinetest.mjs', 'The route line sits in the lanes that go your way'],
   ['drylandtest.mjs', 'Land under towns, water kept round bridges'],
   ['i18ntest.mjs', 'Every settings text can be translated, in every language'],
+  ['zoomouttest.mjs', 'The zoomed-out map has its roads and its state lines'],
 ];
 const bad = [];
 for (const [f, what] of tests) {

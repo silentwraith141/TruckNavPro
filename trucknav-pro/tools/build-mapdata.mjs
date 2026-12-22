@@ -133,7 +133,7 @@ function addFeature(kind, props, flat) {
     if (kind === 'r' && ((props.noL0 && li === 0) || (props.onlyL0 && li > 0))) return;
     if ((kind === 'a' || kind === 'p') && !lv.areas) return;
     if ((kind === 'c' || kind === 'g') && li !== 0) return; // lane curves and bridges: close-up only
-    if (lv.areas === 'big' && (kind === 'p' || Math.max(maxX - minX, maxY - minY) < 150)) return; // regional view: towns, parks, yards only
+    if (lv.areas === 'big' && (kind === 'p' || (kind === 'a' && Math.max(maxX - minX, maxY - minY) < 150))) return; // regional view: towns, parks, yards only (2.18.2: the size rule was dropping road pieces under 150 m too, so smaller roads came out as dashes)
     const tx0 = Math.floor(minX / lv.size), tx1 = Math.floor(maxX / lv.size);
     const ty0 = Math.floor(minY / lv.size), ty1 = Math.floor(maxY / lv.size);
     if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 64) return; // absurdly large feature for this level
