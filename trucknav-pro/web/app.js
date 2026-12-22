@@ -336,11 +336,17 @@ function connect() {
 // At the pickup, before the trailer is hooked (2.12.4): no directions to the delivery yet, just "hook up your trailer"
 const hookWaiting = () => !!(S.nav && S.nav.hookWait && SET.hookWait !== false);
 const HOLD_M = { turn: 70, uturn: 100, exit: 90, ramp: 90, keep: 70, roundabout: 70 };
+// how far to the ferry (2.18.3): some ports' road runs on to the end of the pier and back to where you board, and that was
+// counted too (Chios: "990 m" while standing at it). Close by, straight to it
+function ferryDist() {
+  const x = S.nav && S.nav.next, g = S.t; if (!x || x.type !== 'ferry' || !g) return;
+  const d = Math.hypot(g.x - x.x, g.y - x.y); if (d < 150) x.dist = Math.min(x.dist, d);
+}
 function holdTurn() {
   const n = S.nav, r = S.route;
   if (SET.turnHold === false || !n || !n.next || n.arrived || !r || !r.maneuvers) return;
   const k = r.maneuvers.findIndex((m) => m.d === n.next.d && m.type === n.next.type), pm = k > 0 ? r.maneuvers[k - 1] : null;
-  if (!pm || !HOLD_M[pm.type]) return;
+  if (!pm || !HOLD_M[pm.type] || n.next.type === 'ferry') return; // at the port the ferry is what's next
   const along = n.next.d - n.next.dist, hold = Math.min(HOLD_M[pm.type] * (/slight/.test(pm.mod || '') ? 0.7 : 1) + (pm.len || 0), n.next.d - pm.d - 120); // a roundabout: once you're off the ring
   if (hold > 0 && along < pm.d + hold) { n.next = { ...pm, dist: 0, held: true }; n.then = null; }
 }
@@ -350,7 +356,7 @@ const ARM = { hitch: false, park: false };
 function armAssist(k, d) {
   if (!d) { ARM[k] = false; return null; }
   if (SET.assistOnReverse === false) return d;
-  if (!ARM[k] && d.reversing && (S.yard || !S.flags)) ARM[k] = true;
+  if (!ARM[k] && d.reversing && (k === 'hitch' || S.yard || !S.flags)) ARM[k] = true; // the trailer itself is right behind you: no yard needed (2.18.3; at yards without driveways in the map it never opened)
   return ARM[k] ? d : null;
 }
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
@@ -361,7 +367,7 @@ fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.versi
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
   S.t = m.t; S.nav = m.nav; S.gps = m.gps;
-  if (S.nav && S.nav.next) S.nav.along = S.nav.next.d - S.nav.next.dist; holdTurn();
+  if (S.nav && S.nav.next) { S.nav.along = S.nav.next.d - S.nav.next.dist; ferryDist(); } holdTurn();
   if (!S.started && S.t && Math.abs(S.t.speed || 0) > 1.5 && !S.t.paused) startNav(true); // you drove off in the game (2.14.4): the start screen goes away by itself
   if (!!m.yard !== !!S.yard) S.dirty = true; S.yard = m.yard || null; S.voiceCid = m.voice || null;
   S.learned = m.learned || null;
@@ -1661,7 +1667,7 @@ function decodeTile(level, key, data) {
     const path = new Path2D(); line(pts, path);
     bridges.push({ cls, h: h || 0, path, sl, sr, w: Math.max(1, left + right) * LANE_W, lt: { detail: [{ pts, left, right, off, cls, marks: !unknown && (!(flags & 1) || lineLen(pts) > 80), sl, sr, edgeOut: surfOn }], marks: null } });
   }
-  const ferries = new Path2D(); for (const [enc] of data.f || []) line(dec(enc), ferries);
+  const ferries = new Path2D(), ferryPts = []; for (const [enc] of data.f || []) { const p = dec(enc); line(p, ferries); ferryPts.push(p); }
   const pois = (data.i || []).map(([kind, x, y, label]) => ({ kind, x: tx * size + x / 2, y: ty * size + y / 2, label: label || '' }));
   let bldPath = null; const blds = [];
   if (data.b && data.b.length) {
@@ -1686,7 +1692,7 @@ function decodeTile(level, key, data) {
   // painted lines (map format 17, 2.17.0): worked out with the map (tools/markings.mjs), grouped by how they look
   let paint = null;
   if (level === 0 && data.m) { paint = new Map(); for (const [type, zone, cc, br, enc] of data.m.l) { if (type[0] === 'A') { const k = `${br}|A`; let g = paint.get(k); if (!g) paint.set(k, (g = { br, type: 'A', zone, cc, path: new Path2D() })); arrowInto(g.path, enc[0] / 10, enc[1] / 10, enc[2], type.slice(1), cc === 'US' ? 5 : 6); continue; } const k = `${br}|${type}|${zone}|${cc}`; let g = paint.get(k); if (!g) paint.set(k, (g = { br, type, zone, cc, path: new Path2D(), y: 0 })); let x = 0, y = 0; for (let i = 0; i < enc.length; i += 2) { x += enc[i]; y += enc[i + 1]; if (i) g.path.lineTo(x / 10, y / 10); else g.path.moveTo(x / 10, y / 10); } } paint = [...paint.values()]; }
-  return { paint, arrows: level === 0 && data.m ? data.m.l.filter((l) => l[0][0] === 'A') : null, lh: data.k === 'GB', ox: tx * size, oy: ty * size, surf, areas: group(data.a || []), prefabs: group(data.p || []), roads, detail, ylinks, bldPath, blds, wide: wide.size ? [...wide.values()] : null, marks: null, lanes: lanes.map((l, i) => (counts[i] ? l / counts[i] : 2)), ferries, hasFerry: (data.f || []).length > 0, bridges, pois, curves: curves.n ? curves : null };
+  return { ferryPts, paint, arrows: level === 0 && data.m ? data.m.l.filter((l) => l[0][0] === 'A') : null, lh: data.k === 'GB', ox: tx * size, oy: ty * size, surf, areas: group(data.a || []), prefabs: group(data.p || []), roads, detail, ylinks, bldPath, blds, wide: wide.size ? [...wide.values()] : null, marks: null, lanes: lanes.map((l, i) => (counts[i] ? l / counts[i] : 2)), ferries, hasFerry: (data.f || []).length > 0, bridges, pois, curves: curves.n ? curves : null };
 }
 // ---- lane markings (built the first time a tile is seen up close)
 const LANE_W = 4.5;
@@ -2241,12 +2247,15 @@ function roadUnder(t, x, y, hx, hy, was = null) {
       const dir = dot > 0 ? 1 : -1, twoWay = r.left && r.right;
       if (was && d < 25 && (twoWay || (r.right ? dir > 0 : dir < 0))) { // does it carry on from there?
         const vx = (dx / L) * dir, vy = (dy / L) * dir, sd = t.lh ? -1 : 1, mine = dir > 0 === !t.lh ? r.right : r.left, o = twoWay ? sd * ((r.off || 0) / 2 + (mine * LANE_W) / 2) : 0, e = Math.abs(-(p[i] + u * dx - vy * o + t.ox - was[0]) * vy + (p[i + 1] + u * dy + vx * o + t.oy - was[1]) * vx);
-        if (e < kd) { kd = e; keep = { r, dir, lat: (qx - lx) * -hy + (qy - ly) * hx, ux: vx, uy: vy, dx: qx - lx, dy: qy - ly, lh: !!t.lh }; }
+        if (e < kd) { kd = e; keep = { d, r, dir, lat: (qx - lx) * -hy + (qy - ly) * hx, ux: vx, uy: vy, dx: qx - lx, dy: qy - ly, lh: !!t.lh }; }
       }
       if (twoWay ? d > 3.5 : (r.right ? dir < 0 : dir > 0) && d > 3.5) continue; // the other way's carriageway: not yours
       if (d < bd) { bd = d; best = { r, dir, lat: (qx - lx) * -hy + (qy - ly) * hx, ux: dx / L * dir, uy: dy / L * dir, dx: qx - lx, dy: qy - ly, lh: !!t.lh }; }
     }
   }
+  // the route runs right along a two-way road's own line: that's the road, whatever else carries on from where you were.
+  // Some roads have two leftover one-way lines on top of them, and the line went onto the oncoming one (2.18.3, Kavala)
+  if (keep && best && keep.r !== best.r && best.r.left && best.r.right && bd < 1.5 && keep.d > 4) return best;
   return keep || best;
 }
 // your side of the road as the lane lines are drawn: e = metres right of the route to its left edge (lanes go on to
@@ -2357,11 +2366,14 @@ function laneChain(B, i0, i1, mv, jm, offAt, want = null, after = null) {
   return { a0: best.f.pa.a, a1: best.l.pb.a, lat0: best.f.pa.lat, lat1: best.l.pb.lat, ha: best.f.c.ha, hb: best.l.c.hb, pts, ps, pt, dot, mi: mv.i };
 }
 const LR_STEP = 4;
-function denseRoute(B, idx) {
+// from one point of the line to the next: is that over a ferry crossing? (2.18.3) By its length: rounding the line moves
+// its points from one piece of the route to the next
+const overSea = (fl, s, x0, y0, x1, y1) => fl.some((m) => Math.abs(s - m.i) <= 3 && Math.hypot(x1 - x0, y1 - y0) > Math.max(60, 0.5 * Math.hypot(m.land.x - m.x, m.land.y - m.y)));
+function denseRoute(B, idx, fl = []) {
   let v = 0; while (v < B.n - 1 && B.Sg[v] < idx) v++;
   const a0 = B.A[v] - LR_BACK - 60, a1 = B.A[v] + LR_AHEAD + 60, X = [], Y = [], Sg = [], Tt = [], A = [];
   for (let i = 0; i < B.n; i++) {
-    if (i && B.A[i] > a0 && B.A[i - 1] < a1) {
+    if (i && B.A[i] > a0 && B.A[i - 1] < a1 && !(fl.length && overSea(fl, B.Sg[i], B.X[i - 1], B.Y[i - 1], B.X[i], B.Y[i]))) {
       const L = B.A[i] - B.A[i - 1], m = Math.ceil(L / LR_STEP), t1 = B.Sg[i] === B.Sg[i - 1] ? B.Tt[i] : 1; // how far along the route's piece: runs on to its end where the next one starts
       for (let k = 1; k < m; k++) { const t = k / m; X.push(B.X[i - 1] + (B.X[i] - B.X[i - 1]) * t); Y.push(B.Y[i - 1] + (B.Y[i] - B.Y[i - 1]) * t); Sg.push(B.Sg[i - 1]); Tt.push(B.Tt[i - 1] + (t1 - B.Tt[i - 1]) * t); A.push(B.A[i - 1] + L * t); }
     }
@@ -2423,7 +2435,7 @@ function laneCompute(r, idx) {
   }
   // a point at least every LR_STEP metres for the stretch worked out here (2.18.0): the route's own points are far apart on
   // straight roads, so the line cut across where the lanes shift or bend between two of them
-  const B = denseRoute(r.lb, idx), { n, X, Y, A } = B; if (n < 2) return null;
+  const B = denseRoute(r.lb, idx, ferryLegs(r)), { n, X, Y, A } = B; if (n < 2) return null;
   let v = 0; while (v < n - 1 && B.Sg[v] < idx) v++;
   let i0 = v, i1 = v; while (i0 > 0 && A[i0 - 1] >= A[v] - LR_BACK) i0--; while (i1 < n - 1 && A[i1 + 1] <= A[v] + LR_AHEAD) i1++;
   // per point: E = your side's left edge (m right of the route), N = its lanes, P = which lane to be in (lanes from the
@@ -2658,14 +2670,29 @@ function arrowsNear(D, t) {
     if (on) arrowInto(path || (path = new Path2D()), enc[0] / 10, enc[1] / 10, enc[2], type.slice(1), cc === 'US' ? 5 : 6); }
   c.T.set(t, path); return path;
 }
+// A ferry crossing on the route (2.18.3): the game's own ferry line, dashed. It was a thick straight line from port to
+// port, right through the town and over land.
+function ferryLegs(r) { return (r.maneuvers || []).filter((m) => m.type === 'ferry' && m.land); }
+function ferryCurve(m) {
+  if (m.curve) return m.curve; let best = null;
+  for (const { data: t } of S.tiles.values()) for (const p of (t && t.ferryPts) || []) { const n = p.length, x0 = p[0] + t.ox, y0 = p[1] + t.oy, x1 = p[n - 2] + t.ox, y1 = p[n - 1] + t.oy;
+    for (const back of [false, true]) { const d = back ? Math.hypot(x1 - m.x, y1 - m.y) + Math.hypot(x0 - m.land.x, y0 - m.land.y) : Math.hypot(x0 - m.x, y0 - m.y) + Math.hypot(x1 - m.land.x, y1 - m.land.y); if (d < 1500 && (!best || d < best.d - 1)) best = { d, p, t, back }; } }
+  if (!best) return [m.x, m.y, m.land.x, m.land.y];
+  const o = [m.x, m.y], n = best.p.length / 2; for (let i = 0; i < n; i++) { const k = best.back ? n - 1 - i : i; o.push(best.p[2 * k] + best.t.ox, best.p[2 * k + 1] + best.t.oy); } o.push(m.land.x, m.land.y);
+  return (m.curve = o);
+}
+// the line once more, faint, over the 3D buildings (2.18.3): in narrow streets they hid it
+let routeGhost = null;
+function drawRouteGhost() { if (!routeGhost || !G3 || S.view.mpp > 4) return; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.save(); ctx.lineJoin = ctx.lineCap = 'round'; ctx.globalAlpha = 0.45; ctx.strokeStyle = routeColor(); ctx.lineWidth = routeGhost.w * 0.8; ctx.stroke(routeGhost.path); ctx.restore(); }
 function drawRoute() {
+  routeGhost = null;
   const r = S.route; if (!r) return;
   if (hookWaiting()) { drawHookPath(); return; }
   const p = P(), idx = S.nav ? S.nav.idx : 0;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   const w = Math.max(6, Math.min(13, 32 / Math.sqrt(S.view.mpp)));
-  ctx.beginPath();
-  const [tx, ty] = w2g(S.view.tx ?? r.xs[idx], S.view.ty ?? r.ys[idx]); ctx.moveTo(tx, ty);
+  const path = new Path2D(), fl = ferryLegs(r), jump = (s, x0, y0, x1, y1) => fl.length && overSea(fl, s, x0, y0, x1, y1);
+  const [tx, ty] = w2g(S.view.tx ?? r.xs[idx], S.view.ty ?? r.ys[idx]); path.moveTo(tx, ty);
   let lx = tx, ly = ty;
   const lk = S.view.mpp < 5 && !painted() ? Math.max(1, Math.min(4, Math.round((5 * S.view.mpp / LANE_W) * 4) / 4)) : 1; // lanes drawn k times wider (as in drawTiles)
   const lane = detailedRoads() && shown('zLanes') ? laneRoute(r, idx, lk) : laneRoute(r, idx, 1), D0 = straightJogs(lane ? lane.draw : r.draw);
@@ -2673,12 +2700,13 @@ function drawRoute() {
     const D = D0, ax = r.xs[idx], ay = r.ys[idx], bx = r.xs[Math.min(r.n - 1, idx + 1)], by = r.ys[Math.min(r.n - 1, idx + 1)];
     const L2 = (bx - ax) ** 2 + (by - ay) ** 2, px = S.view.tx ?? ax, py = S.view.ty ?? ay, tt = L2 ? ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L2 : 0;
     let k = 0; while (k < D.s.length && (D.s[k] < idx || (D.s[k] === idx && D.t[k] <= tt))) k++;
-    for (; k < D.s.length; k++) { const [x, y] = w2g(D.c[2 * k], D.c[2 * k + 1]); if (Math.abs(x - lx) + Math.abs(y - ly) < 1.5 && k < D.s.length - 1) continue; ctx.lineTo(x, y); lx = x; ly = y; }
-  } else for (let i = idx + 1; i < r.n; i++) { const [x, y] = w2g(r.xs[i], r.ys[i]); if (Math.abs(x - lx) + Math.abs(y - ly) < 2 && i < r.n - 1) continue; ctx.lineTo(x, y); lx = x; ly = y; }
-  if (p.glowEnabled) { ctx.save(); ctx.shadowColor = p.glowColor; ctx.shadowBlur = 18; ctx.strokeStyle = p.glowColor; ctx.lineWidth = w + 4; ctx.globalAlpha = 0.7; ctx.stroke(); ctx.restore(); }
-  ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = w + 4; ctx.stroke();
-  ctx.strokeStyle = routeColor(); ctx.lineWidth = w; ctx.stroke();
-  if (G3) { ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = w * 0.35; ctx.stroke(); }
+    for (; k < D.s.length; k++) { const [x, y] = w2g(D.c[2 * k], D.c[2 * k + 1]); if (Math.abs(x - lx) + Math.abs(y - ly) < 1.5 && k < D.s.length - 1 && !(k && jump(D.s[k], D.c[2 * k - 2], D.c[2 * k - 1], D.c[2 * k], D.c[2 * k + 1]))) continue; if (k && jump(D.s[k], D.c[2 * k - 2], D.c[2 * k - 1], D.c[2 * k], D.c[2 * k + 1])) path.moveTo(x, y); else path.lineTo(x, y); lx = x; ly = y; }
+  } else for (let i = idx + 1; i < r.n; i++) { const [x, y] = w2g(r.xs[i], r.ys[i]); if (Math.abs(x - lx) + Math.abs(y - ly) < 2 && i < r.n - 1 && !jump(i, r.xs[i - 1], r.ys[i - 1], r.xs[i], r.ys[i])) continue; if (jump(i, r.xs[i - 1], r.ys[i - 1], r.xs[i], r.ys[i])) path.moveTo(x, y); else path.lineTo(x, y); lx = x; ly = y; }
+  if (p.glowEnabled) { ctx.save(); ctx.shadowColor = p.glowColor; ctx.shadowBlur = 18; ctx.strokeStyle = p.glowColor; ctx.lineWidth = w + 4; ctx.globalAlpha = 0.7; ctx.stroke(path); ctx.restore(); }
+  for (const m of fl) if (m.land.i > idx) { const c = ferryCurve(m), q = new Path2D(); for (let i = 0; i < c.length; i += 2) { const [x, y] = w2g(c[i], c[i + 1]); if (i) q.lineTo(x, y); else q.moveTo(x, y); } ctx.save(); ctx.lineCap = 'butt'; ctx.setLineDash([w * 1.6, w * 1.1]); ctx.strokeStyle = routeColor(); ctx.lineWidth = w * 0.55; ctx.stroke(q); ctx.restore(); }
+  ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = w + 4; ctx.stroke(path);
+  ctx.strokeStyle = routeColor(); ctx.lineWidth = w; ctx.stroke(path); routeGhost = { path, w };
+  if (G3) { ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = w * 0.35; ctx.stroke(path); }
   if (D0 && S.view.mpp < 0.9 && painted() && shown('zLanes')) { const a = Math.min(1, (0.9 - S.view.mpp) / 0.25), sz = S.meta.levels[0].size, x0 = S.view.cx ?? tx, R = 900 * S.view.mpp + 1200; ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = '#ffffff';
     for (const { data: t } of S.tiles.values()) { if (!t || !t.arrows || !t.arrows.length || x0 + R < t.ox || x0 - R > t.ox + sz) continue; const g = arrowsNear(D0, t); if (g) { ctx.setTransform(...viewMatrix(t.ox, t.oy)); ctx.fill(g, 'nonzero'); } } ctx.restore(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
   const m = S.nav && S.nav.next;
@@ -2846,7 +2874,7 @@ function frame() {
     g.addColorStop(0, C.sky); g.addColorStop(Math.max(0.01, hz / (hz + SH * 0.22 * odpr)), C.sky); g.addColorStop(1, C.sky + '00');
     octx.fillStyle = g; octx.fillRect(0, 0, ov.width, hz + SH * 0.22 * odpr);
   }
-  drawTiles(C); drawRoute(); drawBuildings3D(C); drawTraffic(C); drawPois(); drawFlags(); drawLabels();
+  drawTiles(C); drawRoute(); drawBuildings3D(C); drawRouteGhost(); drawTraffic(C); drawPois(); drawFlags(); drawLabels();
   { // zoom % badge while the zoom changes
     const z = Math.round(zoomPct(S.view.mpp)), zb = $('zoom-badge');
     if (zb && z !== S.lastZoom) {

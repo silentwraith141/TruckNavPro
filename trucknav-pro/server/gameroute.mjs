@@ -61,12 +61,24 @@ export function buildGameRoute(md, router, items, labelFor, truck = null) {
     return { error: `Game route does not match the map data (${matched}/${total} points). Rebuild the map after a game update, or the plugin does not support this game version yet.`, matched, total };
   }
 
+  // off the road (a lot, a pier): the road nearest to you that points your way can lead back to a point you've already
+  // passed, and that was drawn behind the truck (2.18.3). Join the game's route where it runs closest instead
+  let joined = !!(truck && truck.lot);
+  if (truck && !joined && seq.length > 3 && !router.roadUnder(truck.x, truck.y, 0, 0, 14)) {
+    let bk = -1, bd = 150;
+    for (let k = 0; k < Math.min(10, seq.length - 2); k++) {
+      const ax = md.x[seq[k]], ay = md.y[seq[k]], dx = md.x[seq[k + 1]] - ax, dy = md.y[seq[k + 1]] - ay, L2 = dx * dx + dy * dy || 1; if (L2 > 9e6) break;
+      const t = Math.max(0, Math.min(1, ((truck.x - ax) * dx + (truck.y - ay) * dy) / L2)), d = Math.hypot(ax + dx * t - truck.x, ay + dy * t - truck.y);
+      if (d < bd) { bd = d; bk = k; }
+    }
+    if (bk >= 0) { seq.splice(0, bk); joined = true; }
+  }
   // 2. stitch consecutive nodes together with short local searches
   const states = [];
   const onward = (s, node) => { if (node == null) return true; for (let e = md.off[s]; e < md.off[s + 1]; e++) if (md.to[e] >> 1 === node) return true; return false; };
   let starts = [[seq[0] * 2, 0], [seq[0] * 2 + 1, 0]].filter(([s]) => md.off[s] !== md.off[s + 1]);
   let fails = 0;
-  if (truck && Math.hypot(md.x[seq[0]] - truck.x, md.y[seq[0]] - truck.y) > 25) {
+  if (truck && !joined && Math.hypot(md.x[seq[0]] - truck.x, md.y[seq[0]] - truck.y) > 25) {
     const from = router.startStates(truck.x, truck.y, truck.hx, truck.hy), piece = router.pieceUnder(truck.x, truck.y, truck.hx, truck.hy);
     const lead = from.length ? router.search(from, new Set([seq[0]]), { maxPops: 20000, heapCap: 4096 }) : null;
     if (lead && lead.states.length) { const st = router.withPiece(lead.states, piece); if (st.length > 1) { states.push(...st); starts = [[st[st.length - 1], 0]]; } }

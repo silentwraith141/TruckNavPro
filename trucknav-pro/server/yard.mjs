@@ -39,6 +39,7 @@ export function yardOutside(c, x, y) {
   if (!sh) { const b = c.box; return b ? Math.max(b[0] - x, x - b[2], b[1] - y, y - b[3], 0) : Infinity; } // no outline: the old box
   const dh = Math.max(0, outsideHull(sh.h, x, y) - 6);
   let dn = Infinity;
+  if (!c.yard || !c.yard.p) { const b = c.box, o = Math.max(0, outsideHull(sh.h, x, y) - 15); return b ? Math.min(o, Math.max(b[0] - x, x - b[2], b[1] - y, y - b[3], 0)) : o; } // no driveways in the game's data (4 yards in 5, 2.18.3): round the delivery spots, with some room, or anywhere on the company's own piece
   if (c.yard && c.yard.p) { const o = onDriveway(graph(c), x, y); if (o) dn = o.d - 25; }
   for (const sp of sh.spots) dn = Math.min(dn, Math.hypot(sp[0] - x, sp[1] - y) - 18);
   return Math.max(dh, dn === Infinity ? 0 : Math.max(0, dn));
@@ -51,6 +52,19 @@ export function yardAt(md, x, y, pad = 15) {
   for (const c of md.places.companies) {
     const b = c.box; if (!c.yard || !b) continue;
     if (x < b[0] - pad - 30 || x > b[2] + pad + 30 || y < b[1] - pad - 30 || y > b[3] + pad + 30) continue;
+    if (yardOutside(c, x, y) > pad) continue;
+    const a = (b[2] - b[0]) * (b[3] - b[1]); if (a < ba) { ba = a; best = c; }
+  }
+  return best;
+}
+// the company lot (x, y) is in, driveways known or not (2.18.3): for "am I in a yard?". Only 1 company in 5 has driveways in
+// the game's data; at the others the truck never counted as in a yard, so it was "off route" there and sent to a road
+// across the water (Kavala)
+export function lotAt(md, x, y, pad = 0) {
+  let best = null, ba = Infinity;
+  for (const c of md.places.companies) {
+    const b = c.box; if (!b || !(c.yard || (c.spots && c.spots.length))) continue;
+    if (x < b[0] - pad - 45 || x > b[2] + pad + 45 || y < b[1] - pad - 45 || y > b[3] + pad + 45) continue;
     if (yardOutside(c, x, y) > pad) continue;
     const a = (b[2] - b[0]) * (b[3] - b[1]); if (a < ba) { ba = a; best = c; }
   }

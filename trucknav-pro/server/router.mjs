@@ -96,7 +96,7 @@ export class Router {
         if (align < 0.45) continue;
         // node behind the truck costs a little extra (we'd have to turn around)
         const ahead = (md.x[i] - x) * hx + (md.y[i] - y) * hy;
-        const cost = d / 15 + (1 - align) * 20 + (ahead < -10 ? 30 : 0);
+        const cost = d / 5 + /* not on a road: the closest one first (2.18.3: it was d / 15, and one across the water could win) */ (1 - align) * 20 + (ahead < -10 ? 30 : 0);
         out.push([s, cost]);
       }
     }

@@ -1,4 +1,4 @@
-const { yardOutside, yardAt, gateInside } = await import('../server/yard.mjs');
+const { yardOutside, yardAt, lotAt, gateInside } = await import('../server/yard.mjs');
 const { buildRoute } = await import('../server/nav.mjs');
 // a yard 120 x 70 m, turned 40°: a driveway loop, 4 delivery spots along it, a gate on the street side
 const A = 40 * Math.PI / 180, R = ([u, v]) => [u * Math.cos(A) - v * Math.sin(A), u * Math.sin(A) + v * Math.cos(A)];
@@ -21,6 +21,13 @@ T('Across the street', [50, -60], false);
 T('Empty corner of the old box (next door)', [box[0] + 3, box[1] + 3], false, true);
 T('Other empty corner of the old box', [box[2] - 3, box[3] - 3], false, true);
 T('Beside the yard, 40 m from its side', [140, 25], false);
+{ // a company without driveways in the game's data, as 4 in 5 are (2.18.3): Icaria in Kavala, spots only
+  const k = { n: 'Icaria', box: [57427, 52913, 57537, 53035], spots: [[57450.5, 52985.1], [57476.5, 52987.9], [57465.2, 52932.9], [57534.5, 53000.6], [57452.6, 52940], [57514.6, 52965.3]] }, md = { places: { companies: [k] } };
+  const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
+  ok(lotAt(md, 57474.8, 53006.6) === k && lotAt(md, 57479, 53026) === k, 'no driveways known: backing up to the trailer is in the yard');
+  ok(!lotAt(md, 57400, 52859), 'no driveways known: the road outside is not');
+  ok(!yardAt(md, 57474.8, 53006.6), 'no driveways known: no path along them either');
+}
 // the turn out of the gate onto the road: a road running past the gate (east-west in the yard's frame)
 for (const [dir, want] of [[1, 'right'], [-1, 'left']]) {
   const xs = [], ys = [], adj = new Map(), node = (x, y) => (xs.push(x), ys.push(y), xs.length - 1), edge = (s, t) => { if (!adj.has(s)) adj.set(s, []); adj.get(s).push(t); };

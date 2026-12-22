@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { MapData } from './mapdata.mjs';
 import { Router } from './router.mjs';
 import { buildRoute, trackProgress, spliceEnds, arrivalSide, offRoute, routeFollows, stillDrivingTo, gameTurnedRound } from './nav.mjs';
-import { yardAt, yardPath, yardOutside, yardBox, gateInside } from './yard.mjs';
+import { yardAt, lotAt, yardPath, yardOutside, yardBox, gateInside } from './yard.mjs';
 import { mapSample } from './mapsample.mjs';
 import { decodeItems, buildGameRoute, labelForPoint } from './gameroute.mjs';
 import { createHitch, frontTrailer, updateHitch, dismissHitch } from './hitch.mjs';
@@ -118,7 +118,7 @@ function applyRaw(r) {
   tele.job = r.onJob && r.compDstId ? {
     compId: r.compDstId, cityId: r.cityDstId, comp: r.compDst, city: r.cityDst, cargo: r.cargo,
     srcComp: r.compSrc, srcCity: r.citySrc, srcCompId: r.compSrcId || '', srcCityId: r.citySrcId || '', mass: r.cargoMass || 0, damage: r.cargoDmg || 0, income: Number(r.income || 0),
-    due: r.timeDue || 0, special: !!r.special,
+    due: r.timeDue > 0 && r.timeDue < 4e9 ? r.timeDue : 0, /* 4294967295 = no deadline */ special: !!r.special,
   } : null;
   tele.gameNav = { dist: r.navDist > 0 ? r.navDist : 0, time: r.navTime > 0 ? r.navTime : 0 };
   tele.trip = {
@@ -323,7 +323,7 @@ function applyGameRoute() {
   }
   groute.lastBuild = Date.now(); groute.builtSeq = groute.seq; groute.keptSeq = null;
   const t0 = Date.now();
-  const res = buildGameRoute(m.md, m.router, groute.items, (it) => labelForPoint(m.md, tele.job, it.x, it.y), { x: tele.x, y: tele.y, hx: tele.hx, hy: tele.hy });
+  const res = buildGameRoute(m.md, m.router, groute.items, (it) => labelForPoint(m.md, tele.job, it.x, it.y), { x: tele.x, y: tele.y, hx: tele.hx, hy: tele.hy, lot: !!truckYard(m.md, true) });
   groute.matched = res.matched || 0; groute.total = res.total || 0;
   if (res.error) {
     if (groute.error !== res.error) log('in-game route not usable:', res.error);
@@ -390,17 +390,17 @@ function resolveTarget(md, t) {
 // Plans truck -> stops... -> target. Returns {route} or {error}.
 function planChain(md, router, targets, mode) {
   let starts = router.startStates(tele.x, tele.y, tele.hx, tele.hy);
-  let fromYard = null;
+  let fromYard = null, atGate = false;
   { // in a company yard: leave by its gate (the yard's driveways lead there, added by addYards). 2.13.7: also with routes
     // through yards switched off, so the line starts at the gate and shows which way to turn as you pull out
     const c = truckYard(md, true);
     if (c && c.node != null && Math.hypot(md.x[c.node] - tele.x, md.y[c.node] - tele.y) > 25) {
       const g = [0, 1].map((d) => c.node * 2 + d).filter((s) => md.off[s] !== md.off[s + 1]).map((s) => [s, 0]);
-      if (g.length) { starts = g; fromYard = gateInside(c, md); }
+      if (g.length) { starts = g; atGate = true; fromYard = gateInside(c, md); }
     }
   }
   if (!starts.length) return { error: 'Could not find your road on the map' };
-  const piece = fromYard ? null : router.pieceUnder(tele.x, tele.y, tele.hx, tele.hy); // 2.13.8: include the road under you
+  const piece = atGate ? null : router.pieceUnder(tele.x, tele.y, tele.hx, tele.hy); // 2.13.8: include the road under you
   const all = [];
   const legs = [];
   for (const t of targets) {
@@ -463,15 +463,20 @@ function setDestination(target, source) {
 let yardsOn = true;
 // the yard the truck is in (inside it and slow, so driving past a yard on the road doesn't count)
 // in a company yard: slow, inside its area, and not on a road (2.12.14: stopped on the street next to a yard doesn't count)
-const truckYard = (md, any = false) => { if ((!yardsOn && !any) || Math.abs(tele.speed) >= 10) return null; const c = yardAt(md, tele.x, tele.y, 5); if (!c) return null; const m = getMap(tele.game); if (!md._compNodes) md._compNodes = new Set(md.places.companies.map((q) => q.node).filter((n) => n != null)); return m && m.router && m.router.roadUnder(tele.x, tele.y, 0, 0, 10, md._compNodes) ? null : c; }; // the way into a yard isn't a street
+const truckYard = (md, any = false) => { if ((!yardsOn && !any) || Math.abs(tele.speed) >= 10) return null; const c = (any ? lotAt : yardAt)(md, tele.x, tele.y, 5); if (!c) return null; const m = getMap(tele.game); if (!md._compNodes) md._compNodes = new Set(md.places.companies.map((q) => q.node).filter((n) => n != null)); return m && m.router && m.router.roadUnder(tele.x, tele.y, 0, 0, 10, md._compNodes) ? null : c; }; // the way into a yard isn't a street
 // In a company yard (2.13.6): no spoken directions and no rerouting until you've driven out, like the game's own GPS.
 // Inside a yard's area and not on a road (stopped on the street next to a yard doesn't count); once in, you're out again
 // when you're 10 m clear of it. Works whether or not routes through yards are switched on.
+// no road of the map within 30 m, for half a minute at most
+function offTheMap() {
+  const m = getMap(tele.game); if (!m || !m.router || m.router.roadUnder(tele.x, tele.y, 0, 0, 30)) { offTheMap.since = 0; return false; }
+  offTheMap.since = offTheMap.since || Date.now(); return Date.now() - offTheMap.since < 30000;
+}
 function yardQuiet() {
   const m = getMap(tele.game), md = m && m.md;
   let q = false, c = null;
   if (md && md.places && tele.sdk) {
-    c = yardAt(md, tele.x, tele.y, yardQuiet.was ? 10 : 0);
+    c = lotAt(md, tele.x, tele.y, yardQuiet.was ? 10 : 0);
     if (c) {
       if (!md._compNodes) md._compNodes = new Set(md.places.companies.map((x) => x.node).filter((x) => x != null));
       q = !(m.router && m.router.roadUnder(tele.x, tele.y, 0, 0, 10, md._compNodes));
@@ -727,6 +732,9 @@ function tick() {
     // 2.13.8: paused (the game's map, a menu, alt-tab) the game keeps reporting the last speed, so standing still counted
     // as driving off the route and it rerouted (and said "Route updated") every minute: wait until you drive again
     else if (tele.paused) { /* nothing */ }
+    // 2.18.3: on ground the map has no road for (a lot, a pier, the way out of a yard): planning from there sent you to the
+    // nearest road pointing your way, across the water if need be, and then back, every few seconds. Wait for a road.
+    else if (p && p.offset < 400 && offTheMap()) nav.route.offCount = 0;
     // 2.13.8: also when you're still close to the line but driving across it or against it (the first part of a wrong
     // street in town), so a wrong turn is noticed before you've gone a block
     else if (p && !nav.arrived && offRoute(p, tele.hx, tele.hy, tele.speed)) {

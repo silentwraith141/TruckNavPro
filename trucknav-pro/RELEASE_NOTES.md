@@ -15,6 +15,15 @@ Run Update. It redraws a few road surfaces: about 5 to 10 minutes for each game,
 - **Quicker after a missed turn.** The game's new route is taken within a few seconds; it could take 20.
 - **The route line gets in the right lane earlier.** When two lanes work here but only one of them at the next junction, the
   line is in that one already.
+- **Yards work everywhere.** Only about one company in five has its driveways in the game's data. At the others the app didn't
+  know you were in a yard: it kept rerouting, and the blue line ran straight to a road somewhere else, even across water. Now
+  it keeps the game's route while you're in there, and until you're back on a road.
+- **The hitch helper opens at every yard** once you back up to the trailer.
+- **The blue line stays on your side of the road.** On some two-way roads it was on the oncoming side.
+- **Ferries.** The crossing is a dashed line along the ferry's own route instead of a thick straight one through the town, and
+  the distance counts down to where you board. "Turn right" goes away once you've made the last turn at the port.
+- **The blue line shows faintly through 3D buildings** in narrow streets.
+- **External contracts:** the Deadline said 71 million hours. The game doesn't tell apps the real-time deadline, so it shows "—".
 - **No more holes in the road.** At some junctions a piece of the road was missing, like at the turn into Golden Meadows in
   Columbia.
 - **Smaller roads on the zoomed-out map are whole**, no longer dashes.
