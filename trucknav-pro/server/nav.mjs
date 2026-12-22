@@ -499,7 +499,7 @@ export function routeTrack(route) {
 export function crossingsAhead(route, p) {
   const along = p ? p.along : 0, t = p ? route.totalT - p.remainT : 0;
   return route.maneuvers.filter((m) => m.type === 'ferry' && m.gmin && m.land && along < route.cumD[m.land.i] - 5)
-    .map((m) => ({ d: m.d, t: Math.max(0, Math.round(route.cumT[m.i] - t)), min: m.gmin, price: m.price, to: m.to, train: m.train }));
+    .map((m) => ({ d: m.d, t: Math.max(0, Math.round(route.cumT[m.i] - t)), min: m.gmin, sea: Math.round(route.cumD[m.land.i] - m.d), dist: Math.max(0, Math.round(m.d - along)), price: m.price, to: m.to, train: m.train }));
 }
 export function trackProgress(route, x, y) {
   const { cumD, cumT } = route;

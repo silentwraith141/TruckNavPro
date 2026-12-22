@@ -222,6 +222,9 @@ On an iPad (or any screen at least 900 pixels wide) TruckNav Pro opens as a dash
   **Learn my driving for ETAs** (with **Reset** to start over).
 - **Lane arrows** come from the junction you're actually at; when nearby junctions overlap, it shows the one whose lanes go
   your way, or none, never another junction's arrows.
+- **Ferries and trains**: the turn card and the turn list show the price, how long the crossing takes in the game and whether
+  you're rested after it (each minute on board gives a minute of driving back). Arrival times count the hours the game's clock
+  jumps. Tap a port on the map to see every crossing from there.
 - **Voice directions** only at real decisions (turns, exits, real forks), not for every lane split or curve.
 - **Search** ("Where to?") for any city, company, gas station, parking or service: **Go** sets the destination, **+ Stop** adds a stop.
   Long-press the map, or tap a map icon, to drive there.

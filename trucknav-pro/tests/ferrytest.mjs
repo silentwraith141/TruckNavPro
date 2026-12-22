@@ -69,7 +69,7 @@ const C = buildRoute(md, router, states, { label: 'x' }), cm = C.maneuvers.find(
 check(cm.price === 1521 && cm.gmin === 690, 'the right crossing out of several: 1521, 690 minutes');
 check(Math.abs(R.totalT - C.totalT - 885) < 1 && Math.abs(C.totalD - R.totalD) < 0.01, 'no driving time for the crossing, same distance');
 trackProgress(C, 900, 2); let cp = trackProgress(C, 940, 0), sea = crossingsAhead(C, cp);
-check(sea.length === 1 && sea[0].min === 690 && sea[0].t > 0 && sea[0].t < 10, 'before the port: one crossing ahead, seconds away');
+check(sea.length === 1 && sea[0].min === 690 && sea[0].t > 0 && sea[0].t < 10 && sea[0].sea === 12000 && Math.abs(sea[0].dist - 60) < 10, 'before the port: one crossing ahead, seconds away');
 cp = trackProgress(C, 5002, -3998); check(crossingsAhead(C, cp).length === 0 && cp.remainT < 120, 'after it: none, only the road that is left');
 check(md.portNear(1000, 0).n === 'A' && !md.portNear(20000, 0), 'the port icon finds its port');
 const old = MapData.prototype.crossing.call({ ports: [] }, 1000, 0, 5000, -4000); check(old === null, 'no ferry list: no detail, no error');

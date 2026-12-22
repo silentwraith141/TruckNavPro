@@ -13,9 +13,10 @@
     const scale = (t.distScale || 20), gs = t.game === 'ets2' ? 19 : 20;
     // fuel: will the tank reach the end of the route (with a 10 % + 20 km reserve)?
     if (SET.fuelPlan && n && !n.arrived && tr.fuelRange > 0) {
-      const need = n.remainD * scale, range = tr.fuelRange * 1000;
+      const sea = (d) => (n.ferries || []).reduce((q, f) => q + (f.dist < d ? f.sea : 0), 0); // no fuel is used on a ferry (2.20.0)
+      const need = (n.remainD - sea(n.remainD)) * scale, range = tr.fuelRange * 1000;
       if (range < need * 1.1 + 20000) {
-        const gas = ((ahead && ahead.gas) || []).filter((g) => g.dist * scale < range * 0.95);
+        const gas = ((ahead && ahead.gas) || []).filter((g) => (g.dist - sea(g.dist)) * scale < range * 0.95);
         const pick = gas.length ? gas[gas.length - 1] : null; // the last one you can still reach
         out.push({ id: 'fuelplan', red: range < need * 0.5,
           text: pick ? tr_('Not enough fuel to arrive · fuel up in {d}', { d: distStr(pick.dist) }) : tr_('Not enough fuel to arrive · no fuel stop on the route within range'),

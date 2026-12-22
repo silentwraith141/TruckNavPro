@@ -8,6 +8,16 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
 maps once, from the game files you already unpacked: allow about half an hour for each game.
 
+## New in 2.20.0
+Run Update. It cleans up your maps: about 3 to 6 minutes for each game, not a full rebuild.
+- **Ferries: cost, time and sleep.** The turn card and the list of turns show what a ferry or train costs, how long it takes in
+  the game and whether you're rested after it. Tap a port on the map to see every crossing from there.
+- **Ferries: the arrival time is right.** The game's clock jumps ahead by the whole crossing and yours doesn't. Both arrival
+  times, the delivery deadline and the sleep and fuel warnings now count that.
+- **Trains** say "Take the train" instead of "Take the ferry".
+- **Cleaner roads.** Leftover lines from the map builder that lay on top of the real road are out of the map: 32 in ATS and 43 in
+  ETS2 on the full map. They showed as double roads and lane lines through junctions, and could pull the route to the wrong side.
+
 ## New in 2.19.0
 - **Log Book.** A new screen and home panel that look like a driver's daily log, made easy to read: the 24-hour grid with Off duty,
   Sleeper, Driving and On duty, the hours of each, numbered remarks (pickups, deliveries, fuel, fines, ferries, sleep) and your
