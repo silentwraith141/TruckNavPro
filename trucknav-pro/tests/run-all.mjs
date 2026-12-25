@@ -30,6 +30,7 @@ const tests = [
   ['zoomouttest.mjs', 'The zoomed-out map has its roads and its state lines'],
   ['moneytest.mjs', 'The company\'s money: saves, hired drivers, fuel, the live balance'],
   ['logbooktest.mjs', 'The log book\'s duties and remarks, and the problem report'],
+  ['gaugestest.mjs', 'The gauge cluster: numbers from a recorded drive, lamps in the same order everywhere'],
   ['pickuptest.mjs', 'Directions stay until the pickup, and the road has no holes there'],
 ];
 const bad = [];

@@ -22,6 +22,7 @@ import { createFinance } from './finance.mjs';
 import { createControls } from './controls.mjs';
 import { createSleepAnywhere } from './sleepanywhere.mjs';
 import { createLogbook } from './logbook.mjs';
+import { gaugeMsg, LAMPS } from './gauges.mjs';
 import { createReports } from './report.mjs';
 import { createRecorder, createLogStore, replay as replayDrive } from './recorder.mjs';
 import { createLearner, bucketOf, BUCKETS } from './learn.mjs';
@@ -182,7 +183,7 @@ function onTeleLine(r, st = teleState) {
         if (r.groute) { onGameRoute(r.groute); return true; }
         if ('gnext' in r) { onAdvisor(r.gnext); return true; }
         if ('gmoney' in r) { finance.onLive(tele.game, r.gmoney); return true; }
-        applyRaw(r);
+        applyRaw(r); sendGauges(r);
         finance.onRaw(tele.game, r);
         if (logReady) logbook.onRaw(tele.game, r);
         tele.hitch = r.connected ? updateHitch(hitch, r, log) : null;
@@ -890,6 +891,20 @@ function stateMsg() {
     sim: sim.on,
   };
 }
+// the gauge cluster page: its own small stream, a message for every line from the reader
+const gaugeClients = new Set(); let gaugeLast = null;
+function gaugeNav() {
+  const p = nav.progress, m = nav.route && !nav.arrived && p && p.next; if (!m) return null;
+  return { type: m.type, mod: m.mod || '', angle: m.angle || 0, exitNo: m.exitNo || 0, road: m.road || (m.type === 'arrive' ? nav.label : m.label) || '', m: Math.round(m.dist), left: Math.round(p.remainD), min: Math.round(learnedRemain(nav.route, p) / 60), scale: distScale[tele.game] || 20 };
+}
+function sendGauges(r) { gaugeLast = r; if (!gaugeClients.size) return; const m = gaugeMsg(r, gaugeNav()); for (const c of gaugeClients) c.write(`data: ${JSON.stringify(m)}\n\n`); }
+function simGauges() { // the simulator has no reader: the same line, made from what it drives
+  const g = tele.gauges || {}, t = tele.trip || {}, bit = (k) => 1 << LAMPS.indexOf(k);
+  const night = tele.time % 1440 > 1200 || tele.time % 1440 < 360, mv = nav.progress && nav.progress.next, near = mv && mv.dist < 12 && Date.now() % 800 < 400;
+  sendGauges({ connected: true, sdk: tele.sdk, game: tele.game === 'ets2' ? 1 : 2, paused: tele.paused, time: Math.round(tele.time), speed: tele.speed, limit: tele.limit, cruise: t.cruise, rpm: g.rpm, rpmMax: g.rpmMax, gear: g.gear,
+    airP: g.air, airWarn: g.airWarn, airEmerg: g.airEmerg, oilP: g.oilP, oilPWarn: g.oilPWarn, oilT: g.oilT, waterT: g.waterT, waterWarn: g.waterWarn, volts: g.volts, voltsWarn: g.voltsWarn, fuel: t.fuel, fuelCap: t.fuelCap, fuelWarnF: 0.15, fuelRange: t.fuelRange, odometer: t.odometer, restStop: t.restStop,
+    lamps: bit('electric') | bit('engine') | (night ? bit('parkLights') | bit('low') : 0) | (tele.speed < 0.3 ? bit('park') : 0) | (near && /left/.test(mv.mod || '') ? bit('bulbL') : 0) | (near && /right/.test(mv.mod || '') ? bit('bulbR') : 0) });
+}
 const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 function broadcastState() { const m = stateMsg(); for (const c of clients) send(c, 'state', m); }
 function routeMsg() { return nav.route ? { id: nav.route.id, label: nav.label, source: nav.source, coords: nav.route.coords, draw: nav.route.draw, ways: nav.route.ways || null, road0: nav.route.road0 || null, totalT: Math.round(nav.route.totalT), maneuvers: nav.route.maneuvers.map((m) => ({ ...m, t: Math.round(nav.route.cumT[m.i] || 0) })), legs: nav.route.legs.map(({ x, y, short }) => ({ x, y, label: short })) } : { id: null }; }
@@ -1040,6 +1055,11 @@ const server = http.createServer(async (req, res) => {
       const ra = req.socket.remoteAddress || '';
       if (!/^(::1|127\.|::ffff:127\.)/.test(ra)) return json(res, 403, { error: 'only from this PC' });
       json(res, 200, { ok: true }); log('another TruckNav Pro is starting: closing this one'); recorder.close('app closing'); learner.save(); logbook.save(); setTimeout(() => process.exit(0), 300); return;
+    }
+    if (p === '/api/gauges') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(`retry: 2000\n\ndata: ${JSON.stringify(gaugeMsg(gaugeLast, gaugeNav()))}\n\n`);
+      gaugeClients.add(res); req.on('close', () => gaugeClients.delete(res)); return;
     }
     if (p === '/api/stream') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -1196,7 +1216,7 @@ const server = http.createServer(async (req, res) => {
       if (!m) { res.writeHead(404); return res.end(); }
       return serveFile(res, path.join(DATA, m[1], 'tiles', `L${m[2]}`, `${m[3]}.json.gz`));
     }
-    const f = path.normalize(path.join(WEB, p === '/' ? 'index.html' : p));
+    const f = path.normalize(path.join(WEB, p === '/' ? 'index.html' : p === '/gauges' ? 'cluster.html' : p));
     if (!f.startsWith(WEB)) { res.writeHead(403); return res.end(); }
     return serveFile(res, f);
   } catch (e) {
@@ -1285,4 +1305,5 @@ server.listen(PORT, '0.0.0.0', () => {
   }
   openWindowOnPC();
   setInterval(tick, 200);
+  if (sim.on) setInterval(simGauges, 100);
 });

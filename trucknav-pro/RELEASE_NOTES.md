@@ -8,6 +8,16 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
 maps once, from the game files you already unpacked: allow about half an hour for each game.
 
+## New in 2.21.0
+Run Update. Coming from 2.20 it only takes a moment: the maps stay as they are.
+- **Gauge cluster.** A full-screen instrument panel for a small second screen, such as one built into your dash: speed, rpm and gear,
+  fuel, air, oil, water and battery, the next turn, the speed limit and the time. On the PC, start TruckNav Pro and run
+  **open-gauges.bat** in the TruckNav Pro folder: it opens on the second screen. On any other screen open `http://<your PC>:8091/gauges`.
+- **Two looks:** Classic (chrome and woodgrain) and Modern (one big digital speed). Tap the screen to change the look, units, lighting and size.
+- **Dashboard lights from the game:** blinkers, high beams, parking brake, low air, engine brake, cruise control and warnings. The lamps
+  light up and the needles sweep when you turn the key, and the night lighting comes on with your headlights.
+- **Gauges: the battery dial works in American trucks.** It started at 18 volts, so a 12-volt truck always read empty.
+
 ## New in 2.20.1
 Run Update. Coming from 2.20.0 it only takes a moment: the maps stay as they are.
 - **Updates: the download is right there.** When a new version is out, a card on the map has **Download**, **What's new** and

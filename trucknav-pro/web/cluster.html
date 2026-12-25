@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TruckNav Pro Gauges</title>
+<meta name="claude:search" content="A full-screen truck gauge cluster for a 7-inch 16:9 screen: speedometer, tachometer with gear, fuel, air pressure, battery, oil and water gauges, warning lamps and the next turn. Two looks to pick from, chrome and woodgrain or modern digital, with a night mode. Without the game it plays a short sample drive. Also known as an instrument panel or digital dash for a truck simulator.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:,">
+<style>
+@font-face { font-family: 'Barlow Condensed'; font-weight: 500; src: url(fonts/barlow-condensed-500.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; src: url(fonts/barlow-condensed-600.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; src: url(fonts/barlow-condensed-700.woff2) format('woff2'); }
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: #000; overflow: hidden; font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; color: #fff; -webkit-user-select: none; user-select: none; }
+body.idle { cursor: none; }
+/* everything is laid out at 1920 x 1080 and scaled to the screen */
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; transform-origin: 50% 50%; overflow: hidden; --tick: #f3ecda; --face: #0c0d0e; --lcd: #0a0f0e; --ink: #eef4ef; --dim: #93a09a; --hot: #ff5a2a; }
+#stage.night { --tick: #a9f7d6; --ink: #c9ffe9; --dim: #5fa58c; --hot: #ff6a38; }
+#stage svg { display: block; }
+.lay { position: absolute; inset: 0; }
+.needle { position: absolute; will-change: transform; pointer-events: none; }
+.lamp { position: absolute; opacity: .07; }
+.lamp.on { opacity: 1; }
+.classic .lamp { opacity: .13; }
+.classic .lamp.on { opacity: 1; }
+.num { position: absolute; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.off .key { visibility: hidden; }
+.classic.night #wood { opacity: .34; }
+
+/* information panel, both looks */
+.info { position: absolute; display: flex; align-items: center; gap: 34px; color: var(--ink); overflow: hidden; }
+.classic .info { left: 366px; top: 800px; width: 1188px; height: 232px; padding: 0 36px; }
+.info .arrow { flex: none; width: 168px; height: 168px; }
+.info .turn { flex: 1; min-width: 0; }
+.info .turn b { display: block; font-size: 104px; line-height: .95; font-weight: 700; }
+.info .turn b small { font-size: 56px; font-weight: 600; margin-left: 10px; color: var(--dim); }
+.info .turn span { display: block; font-size: 52px; line-height: 1.1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side { flex: none; text-align: right; font-size: 50px; line-height: 1.22; font-weight: 600; font-variant-numeric: tabular-nums; }
+.side small { font-size: 38px; color: var(--dim); font-weight: 600; }
+.limit { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; font-weight: 700; color: #101214; background: #f4f4ef; }
+.limit.us { width: 132px; height: 172px; border-radius: 14px; border: 6px solid #f4f4ef; box-shadow: inset 0 0 0 4px #101214; font-size: 86px; }
+.limit.us i { font: 700 27px/1 'Barlow Condensed', sans-serif; margin-bottom: 5px; }
+.limit.eu { width: 164px; height: 164px; border-radius: 50%; border: 18px solid #d8232a; font-size: 80px; }
+.limit.eu i { display: none; }
+.limit.over { background: #ffd23d; border-color: #ffd23d; }
+.limit.eu.over { border-color: #d8232a; }
+.limit.none { visibility: hidden; }
+.night .limit:not(.over) { background: #cfd4cc; } .night .limit.us:not(.over) { border-color: #cfd4cc; }
+
+/* modern look */
+.modern { background: #050607; }
+.modern .bar { position: absolute; width: 390px; }
+.modern .bar p { margin: 0; display: flex; align-items: baseline; justify-content: space-between; font-size: 44px; line-height: 1.1; font-weight: 600; color: var(--dim); }
+.modern .bar p b { font-size: 66px; line-height: 1; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.modern .bar p b small { font-size: 38px; color: var(--dim); font-weight: 600; margin-left: 6px; }
+.modern .bar div { position: relative; height: 22px; margin-top: 6px; border-radius: 6px; background: #1c2224; overflow: hidden; }
+.modern .bar div i { position: absolute; inset: 0; transform-origin: 0 50%; background: #35c9a0; }
+.modern .bar.warn div i { background: #ffb224; } .modern .bar.bad div i { background: #ff4a3d; }
+.modern .bar.warn p b { color: #ffb224; } .modern .bar.bad p b { color: #ff5b4e; }
+.modern .info { left: 56px; top: 210px; width: 400px; height: 640px; display: block; }
+.modern .info .arrow { width: 250px; height: 250px; margin-left: -20px; }
+.modern .info .turn b { font-size: 136px; } .modern .info .turn b small { font-size: 66px; }
+.modern .info .turn span { font-size: 60px; white-space: normal; max-height: 132px; }
+.modern .info .side { display: none; }
+.modern .limit { position: absolute; }
+.modern .foot { position: absolute; left: 56px; right: 56px; bottom: 34px; display: flex; justify-content: space-between; font-size: 54px; line-height: 1; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.modern .foot small { font-size: 42px; color: var(--dim); font-weight: 600; }
+
+/* tap the screen for these */
+#menu { position: fixed; left: 50%; bottom: 5vh; transform: translateX(-50%); display: none; flex-wrap: wrap; justify-content: center; gap: 10px; width: max-content; max-width: 94vw; padding: 12px; border-radius: 18px; background: #15191bf2; box-shadow: 0 10px 40px #000c; }
+#menu.open { display: flex; }
+#menu button { min-height: 52px; padding: 6px 20px; border: 0; border-radius: 10px; background: #2a3134; color: #fff; font: 600 21px 'Barlow Condensed', sans-serif; cursor: pointer; }
+#menu button:hover { background: #38423f; } #menu button:focus-visible { outline: 3px solid #35c9a0; }
+#menu button b { color: #6fe3c1; }
+#sample { position: fixed; left: 0; right: 0; bottom: 1.2vh; text-align: center; font: 600 max(13px, 1.5vw) 'Barlow Condensed', sans-serif; color: #cfd6d2; text-shadow: 0 1px 3px #000, 0 0 8px #000; pointer-events: none; display: none; }
+#fit { position: absolute; inset: 0; display: none; }
+#fit.on { display: block; }
+</style>
+</head>
+<body>
+<div id="stage" class="classic"></div>
+<div id="sample">Sample drive. Tap the screen for options</div>
+<div id="menu" role="group" aria-label="Gauge options">
+  <button id="m-look" type="button"></button>
+  <button id="m-units" type="button"></button>
+  <button id="m-light" type="button"></button>
+  <button id="m-size" type="button"></button>
+  <button id="m-fit" type="button"></button>
+  <button id="m-full" type="button">Full screen</button>
+</div>
+<script src="cluster.js"></script>
+</body>
+</html>

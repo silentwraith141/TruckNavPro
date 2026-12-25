@@ -96,6 +96,15 @@ function Read-Trailers {
   }
   return ,$list
 }
+# the dashboard lamps as one number, a bit each: parking brake (1566) to cruise control (1589), then the differential lock
+# and the lift axle. The order is LAMPS in gauges.mjs
+function Read-Lamps {
+  $bits = 0
+  for ($i = 0; $i -lt 24; $i++) { if ($acc.ReadBoolean(1566 + $i)) { $bits = $bits -bor (1 -shl $i) } }
+  if ($acc.ReadBoolean(1608)) { $bits = $bits -bor (1 -shl 24) }
+  if ($acc.ReadBoolean(1610)) { $bits = $bits -bor (1 -shl 25) }
+  return $bits
+}
 $tick = 0
 while ($true) {
   if (($tick++ % 5) -eq 0) { Poll-Route }
@@ -152,6 +161,8 @@ while ($true) {
     voltsWarn = $acc.ReadSingle(736)
     fuelWarnF = $acc.ReadSingle(708)
     cruise    = $acc.ReadSingle(988)     # m/s
+    lamps     = (Read-Lamps)             # blinkers, lights, parking brake, warnings
+    retarder  = $acc.ReadUInt32(108)
     wEngine   = $acc.ReadSingle(1036)
     wTrans    = $acc.ReadSingle(1040)
     wCabin    = $acc.ReadSingle(1044)

@@ -38,6 +38,7 @@
     const spMax = imp ? 100 : 160, rpmMax = Math.max(2500, Math.ceil(((g.rpmMax || 2500) * 1.0) / 500) * 500);
     const psi = (v) => (imp ? v : v * 0.0689476), tempC = (v) => (imp ? v * 9 / 5 + 32 : v);
     const pUnit = imp ? 'psi' : 'bar', tUnit = imp ? '°F' : '°C';
+    const v12 = !(g.voltsWarn > 16) && !(g.volts > 17); // American trucks run on 12 V, European ones on 24 V (2.21.0)
     const pct = (a, b) => (b > 0 ? (a / b) * 100 : 0);
     return {
       speed: { title: 'Speed', unit: imp ? 'mph' : 'km/h', min: 0, max: spMax, ticks: 10, label: (i) => Math.round((spMax / 10) * i), val: Math.abs(t.speed || 0) * (imp ? 2.23694 : 3.6), dec: 0 },
@@ -49,7 +50,7 @@
       oilP: { title: 'Oil pressure', unit: pUnit, min: 0, max: psi(100), val: psi(g.oilP || 0), dec: imp ? 0 : 1, low: psi(g.oilPWarn || 10), bad: psi((g.oilPWarn || 10) * 0.6), idleOk: !(g.rpm > 300) },
       oilT: { title: 'Oil temp', unit: tUnit, min: tempC(40), max: tempC(140), val: tempC(g.oilT || 0), dec: 0, high: tempC(120) },
       water: { title: 'Water temp', unit: tUnit, min: tempC(40), max: tempC(130), val: tempC(g.waterT || 0), dec: 0, high: tempC(g.waterWarn || 105) },
-      volts: { title: 'Battery', unit: 'V', min: 18, max: 30, val: g.volts || 0, dec: 1, low: g.voltsWarn || 22 },
+      volts: { title: 'Battery', unit: 'V', min: v12 ? 9 : 18, max: v12 ? 16 : 30, val: g.volts || 0, dec: 1, low: g.voltsWarn || (v12 ? 11.5 : 22) },
       brakeT: { title: 'Brake temp', unit: tUnit, min: tempC(0), max: tempC(400), val: tempC(g.brakeT || 0), dec: 0, high: tempC(250) },
     };
   }

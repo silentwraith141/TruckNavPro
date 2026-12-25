@@ -208,6 +208,20 @@ On an iPad (or any screen at least 900 pixels wide) TruckNav Pro opens as a dash
   The dock's **Dashboard** button brings you back. On a portrait iPad the map goes on top with the two cards underneath.
 - Prefer the classic full-screen map with a tab bar? **Settings → General → System → Screen layout → Map only**.
 
+### Gauge cluster (second screen)
+
+A full-screen instrument panel for a small screen in your dash, a second monitor or a spare tablet, in two looks.
+
+| Classic | Modern |
+|---|---|
+| ![Gauge cluster, classic look with chrome and woodgrain](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/cluster-classic.png) | ![Gauge cluster, modern digital look](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/cluster-modern.png) |
+
+- **On the PC:** start TruckNav Pro, then run **`open-gauges.bat`** in the TruckNav Pro folder. It opens full screen on the second screen
+  (the smallest one, if there are several). Wrong screen? Run `open-gauges.bat -Screen 2` with its number. Close it with **Alt+F4**.
+- **On a tablet or phone:** open `http://<your PC>:8091/gauges`.
+- **Tap the screen** for the look, units, day or night lighting, size and full screen. Night lighting comes on with your headlights.
+- Run the game in borderless or windowed mode, so touching the gauges doesn't minimize it.
+
 ### Navigation
 
 - **Take a job** and the route appears. With the GPS plugin installed (step 5), TruckNav Pro follows **exactly the route the game picked**,
