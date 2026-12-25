@@ -930,5 +930,15 @@
  "Later": "Più tardi",
  "Downloading. It lands in your Downloads folder.": "Download in corso. Lo trovi nella cartella Download.",
  "The download is open on your PC": "Il download è aperto sul PC",
- "Could not open it on your PC. Get it from the GitHub page.": "Impossibile aprirlo sul PC. Scaricalo dalla pagina GitHub."
+ "Could not open it on your PC. Get it from the GitHub page.": "Impossibile aprirlo sul PC. Scaricalo dalla pagina GitHub.",
+ "Gauge cluster": "Quadro strumenti",
+ "Full-screen gauges": "Strumenti a schermo intero",
+ "An instrument panel for the PC's second screen, like one in your dash": "Un quadro strumenti per il secondo schermo del PC, per esempio nel cruscotto",
+ "Open them with the game": "Aprili con il gioco",
+ "Opens when ATS/ETS2 starts and closes after you quit": "Si apre all'avvio di ATS/ETS2 e si chiude quando esci",
+ "Open on the second screen": "Apri sul secondo schermo",
+ "Opening the gauges on the PC's second screen": "Apertura degli strumenti sul secondo schermo del PC",
+ "The gauges are already open on the PC": "Gli strumenti sono già aperti sul PC",
+ "The gauges could not be opened on the PC": "Impossibile aprire gli strumenti sul PC",
+ "Open": "Apri"
 }

@@ -625,7 +625,7 @@ Start-Proc 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '
   if ($o.sleepAnywhere -and $haveGame) {
     [void]$steps.Add((New-Step 'Install SleepAnywhere' 3 ([scriptblock]::Create(@"
 if (Test-GameRunning) { throw 'Close ATS / ETS2 first, then click Retry.' }
-`$n = 0
+`$n = 0; Remove-Item -LiteralPath (Join-Path `$HomeDir 'sleepanywhere-removed') -Force -ErrorAction SilentlyContinue
 foreach (`$g in `$script:InstallGames) { if (-not `$g.dir) { continue }
   `$src = Get-SaSource '$(Esc $PkgDir)' `$g.id; if (-not `$src) { continue }
   `$pd = Get-PluginDir `$g.dir; New-Item -ItemType Directory -Path `$pd -Force | Out-Null; `$name = Get-SaName `$g.id
@@ -713,14 +713,17 @@ function New-UpdateJob($o) {
       "Updated in $($stale.Count) game(s)"
     }),
     (New-Step 'Update SleepAnywhere' 2 {
-      # only where it's installed (on or off); keeps it switched the way it was
+      # keeps it switched the way it was. 2.21.1: also put in the first time, when the personal folder was added to a
+      # TruckNav Pro that was installed before. Not when it was taken out with Uninstall
+      $gone = Test-Path -LiteralPath (Join-Path $HomeDir 'sleepanywhere-removed')
       $n = 0; $busy = $false
       foreach ($g in (Games-Now $null)) { if (-not $g.dir) { continue }
         $src = Get-SaSource $script:U.src $g.id; if (-not $src) { continue }
-        $st = Get-SaState $g.dir $g.id; if ($st -eq 'none') { continue }
+        $st = Get-SaState $g.dir $g.id; if ($st -eq 'none' -and $gone) { continue }
         $dst = Join-Path (Get-PluginDir $g.dir) ((Get-SaName $g.id) + $(if ($st -eq 'off') { '.off' } else { '' }))
         if ((Get-FileHashText $dst) -eq (Get-FileHashText $src)) { continue }
         if (Test-GameRunning) { $busy = $true; continue }
+        New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
         Copy-Item -LiteralPath $src -Destination $dst -Force; $n++ }
       if ($busy) { return 'skip: SleepAnywhere has a new copy; the game is running, so run Update again later with the game closed' }
       if (-not $n) { return 'skip: nothing to update' }
@@ -739,7 +742,8 @@ function New-UpdateJob($o) {
       if ((Test-ServerRunning) -and $script:U.closedWindow) { Open-AppWindow; return "Running $newV, its window opened again. The iPad reloads by itself." }
       if (Test-ServerRunning) { "Running $newV. The iPad reloads by itself." } else { throw 'TruckNav Pro did not start. Start it with the desktop shortcut.' }
     }),
-    (New-Step 'Finish' 1 { $i = Read-Json (Join-Path $HomeDir 'install.json'); Write-Json (Join-Path $HomeDir 'install.json') ([ordered]@{ dir = $script:U.inst; version = (Get-Version $script:U.inst); installedAt = $(if ($i) { $i.installedAt } else { (Get-Date).ToString('s') }); updatedAt = (Get-Date).ToString('s') }); 'Done' })
+    # gameDirs: the game folders typed in Setup, kept (2.21.1)
+    (New-Step 'Finish' 1 { $i = Read-Json (Join-Path $HomeDir 'install.json'); Write-Json (Join-Path $HomeDir 'install.json') ([ordered]@{ dir = $script:U.inst; version = (Get-Version $script:U.inst); installedAt = $(if ($i) { $i.installedAt } else { (Get-Date).ToString('s') }); updatedAt = (Get-Date).ToString('s'); gameDirs = $(if ($i) { $i.gameDirs } else { $null }) }); 'Done' })
   )
   Start-Job2 'update' $steps 'Updating TruckNav Pro'
 }
@@ -775,6 +779,7 @@ foreach (`$g in (Games-Now `$null)) { if (-not `$g.dir) { continue }; `$pd = Get
   if (`$$rmGps) { `$f = Join-Path `$pd 'rignav_gps.dll'; if (Test-Path `$f) { Remove-Item `$f -Force; `$n++ } }
   if (`$$rmTel) { `$f = Join-Path `$pd 'scs-telemetry.dll'; if (Test-Path `$f) { Remove-Item `$f -Force; `$n++ } }
   if (`$$rmSa) { foreach (`$x in @((Get-SaName `$g.id), ((Get-SaName `$g.id) + '.off'))) { `$f = Join-Path `$pd `$x; if (Test-Path `$f) { Remove-Item `$f -Force; `$n++ } } } }
+if (`$$rmSa) { Set-Content -LiteralPath (Join-Path `$HomeDir 'sleepanywhere-removed') -Value '1' }   # Update leaves it out from now on
 "Removed `$n file(s)"
 "@))
   }

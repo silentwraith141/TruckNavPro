@@ -107,6 +107,7 @@ public static class TnpWin2 {
     }
     $pids = @(Get-Process -Name 'msedge', 'chrome' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     if (-not $pids.Count) { return 0 }
+    if ($close) { [void][TnpWin2]::Find('TruckNav Pro Gauges', [int[]]$pids, $true) }   # the gauge cluster too (2.21.1)
     return [TnpWin2]::Find('TruckNav Pro', [int[]]$pids, [bool]$close)
   } catch { return 0 }
 }

@@ -8,6 +8,15 @@ Turn-by-turn navigation and a CarPlay-style dashboard for American Truck Simulat
 Already installed? Run Setup from the new zip and click **Update**. Coming from 2.17 or older, Update rebuilds your
 maps once, from the game files you already unpacked: allow about half an hour for each game.
 
+## New in 2.21.1
+Run Update. It only takes a moment: the maps stay as they are.
+- **Gauge cluster: a button to open it.** On the **Gauges** screen, and in Settings, General: **Open** puts the full-screen gauges on
+  the PC's second screen. It works from the iPad too.
+- **Gauge cluster: opens with the game.** Turn on **Open them with the game** in Settings, General. They open when ATS or ETS2 starts and
+  close after you quit.
+- **Setup remembers your game folder.** If you typed the game's folder in Setup, an update forgot it, and later updates skipped that
+  game's plugins. If that was you, choose Install / change options once and enter it again.
+
 ## New in 2.21.0
 Run Update. Coming from 2.20 it only takes a moment: the maps stay as they are.
 - **Gauge cluster.** A full-screen instrument panel for a small second screen, such as one built into your dash: speed, rpm and gear,

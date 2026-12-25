@@ -930,5 +930,15 @@
  "Later": "Later",
  "Downloading. It lands in your Downloads folder.": "Wordt gedownload. Je vindt het in je map Downloads.",
  "The download is open on your PC": "De download staat open op je pc",
- "Could not open it on your PC. Get it from the GitHub page.": "Kon het niet openen op je pc. Haal het van de GitHub-pagina."
+ "Could not open it on your PC. Get it from the GitHub page.": "Kon het niet openen op je pc. Haal het van de GitHub-pagina.",
+ "Gauge cluster": "Instrumentenpaneel",
+ "Full-screen gauges": "Meters op volledig scherm",
+ "An instrument panel for the PC's second screen, like one in your dash": "Een instrumentenpaneel voor het tweede scherm van de pc, bijvoorbeeld in je dashboard",
+ "Open them with the game": "Openen met het spel",
+ "Opens when ATS/ETS2 starts and closes after you quit": "Opent wanneer ATS/ETS2 start en sluit nadat je stopt",
+ "Open on the second screen": "Openen op het tweede scherm",
+ "Opening the gauges on the PC's second screen": "De meters openen op het tweede scherm van de pc",
+ "The gauges are already open on the PC": "De meters zijn al open op de pc",
+ "The gauges could not be opened on the PC": "De meters konden niet op de pc worden geopend",
+ "Open": "Openen"
 }

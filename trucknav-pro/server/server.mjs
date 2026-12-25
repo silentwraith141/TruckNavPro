@@ -892,12 +892,32 @@ function stateMsg() {
   };
 }
 // the gauge cluster page: its own small stream, a message for every line from the reader
-const gaugeClients = new Set(); let gaugeLast = null;
+const gaugeClients = new Set(), gaugeWindows = new Set(); let gaugeLast = null; // windows: the ones open on this PC (/gauges?pc)
 function gaugeNav() {
   const p = nav.progress, m = nav.route && !nav.arrived && p && p.next; if (!m) return null;
   return { type: m.type, mod: m.mod || '', angle: m.angle || 0, exitNo: m.exitNo || 0, road: m.road || (m.type === 'arrive' ? nav.label : m.label) || '', m: Math.round(m.dist), left: Math.round(p.remainD), min: Math.round(learnedRemain(nav.route, p) / 60), scale: distScale[tele.game] || 20 };
 }
-function sendGauges(r) { gaugeLast = r; if (!gaugeClients.size) return; const m = gaugeMsg(r, gaugeNav()); for (const c of gaugeClients) c.write(`data: ${JSON.stringify(m)}\n\n`); }
+function sendGauges(r) { gaugeLast = r; gaugesWithGame(r); if (!gaugeClients.size) return; const m = gaugeMsg(r, gaugeNav()); for (const c of gaugeClients) c.write(`data: ${JSON.stringify(m)}\n\n`); }
+// 2.21.1: "Open with the game" (Settings, General): the gauges open once when the game starts and close after it
+const helperCfg = () => { try { return JSON.parse(fs.readFileSync(path.join(STORE_HOME, 'settings.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { return {}; } };
+const gaugeGame = { on: false, gone: 0 };
+function gaugesWithGame(r) {
+  if (SIM || REPLAY) return;
+  if (r.connected && r.sdk) {
+    gaugeGame.gone = 0; if (gaugeGame.on) return;
+    gaugeGame.on = true; if (helperCfg().gauges) setTimeout(() => { if (gaugeGame.on) showGauges(); }, 6000); // a window from before a restart comes back by itself first
+  } else if (gaugeGame.on) {
+    if (!gaugeGame.gone) gaugeGame.gone = Date.now();
+    else if (Date.now() - gaugeGame.gone > 40000) { gaugeGame.on = false; gaugeGame.gone = 0; if (helperCfg().gauges) for (const c of gaugeWindows) c.write('data: {"close":true}\n\n'); }
+  }
+}
+function showGauges() { // full screen on this PC's second screen
+  if (gaugeWindows.size) return 'open';
+  if (process.platform !== 'win32') return 'no';
+  const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'open-gauges.ps1'), '-Port', String(PORT)], { windowsHide: true, stdio: 'ignore' });
+  p.on('error', (e) => log('gauges:', e.message)); p.on('exit', (c) => { if (c) log(`gauges: could not be opened (${c})`); });
+  log('opening the gauges on the second screen'); return 'opening';
+}
 function simGauges() { // the simulator has no reader: the same line, made from what it drives
   const g = tele.gauges || {}, t = tele.trip || {}, bit = (k) => 1 << LAMPS.indexOf(k);
   const night = tele.time % 1440 > 1200 || tele.time % 1440 < 360, mv = nav.progress && nav.progress.next, near = mv && mv.dist < 12 && Date.now() % 800 < 400;
@@ -1059,8 +1079,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/gauges') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(`retry: 2000\n\ndata: ${JSON.stringify(gaugeMsg(gaugeLast, gaugeNav()))}\n\n`);
-      gaugeClients.add(res); req.on('close', () => gaugeClients.delete(res)); return;
+      gaugeClients.add(res); if (url.searchParams.has('pc')) gaugeWindows.add(res);
+      req.on('close', () => { gaugeClients.delete(res); gaugeWindows.delete(res); }); return;
     }
+    if (p === '/api/gauges/open' && req.method === 'POST') return json(res, 200, { state: showGauges() });
     if (p === '/api/stream') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write('retry: 2000\n\n');
@@ -1100,19 +1122,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/pc') { // background helper settings (start TruckNav Pro / MOZA Pit House / SimHub with the game)
       const file = path.join(STORE_HOME, 'settings.json');
-      let cfg = { trucknav: false, moza: false, mozaPath: '', mozaClose: true, simhub: false, simhubPath: '', simhubClose: true, watcher: false };
+      let cfg = { trucknav: false, moza: false, mozaPath: '', mozaClose: true, simhub: false, simhubPath: '', simhubClose: true, watcher: false, gauges: false };
       try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) }; } catch {}
       if (req.method === 'POST') {
         const b = await readBody(req);
-        if (!cfg.watcher) return json(res, 400, { error: 'Run enable-autostart.bat or enable-moza.bat on the PC once first (Windows needs to give permission there).' });
+        if (!cfg.watcher && Object.keys(b).some((k) => k !== 'gauges')) return json(res, 400, { error: 'Run enable-autostart.bat or enable-moza.bat on the PC once first (Windows needs to give permission there).' });
         if (b.moza === true && !cfg.mozaPath) return json(res, 400, { error: 'Run enable-moza.bat on the PC once so TruckNav Pro can find MOZA Pit House.' });
         if (b.simhub === true && !cfg.simhubPath) return json(res, 400, { error: 'Run enable-simhub.bat on the PC once so TruckNav Pro can find SimHub.' });
-        for (const k of ['trucknav', 'moza', 'mozaClose', 'simhub', 'simhubClose']) if (typeof b[k] === 'boolean') cfg[k] = b[k];
+        for (const k of ['trucknav', 'moza', 'mozaClose', 'simhub', 'simhubClose', 'gauges']) if (typeof b[k] === 'boolean') cfg[k] = b[k];
         if (!cfg.trucknav && !cfg.moza) { cfg.moza = false; }
-        fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
-        log(`helper settings: TruckNav Pro ${cfg.trucknav ? 'on' : 'off'}, MOZA Pit House ${cfg.moza ? 'on' : 'off'}, SimHub ${cfg.simhub ? 'on' : 'off'}`);
+        fs.mkdirSync(STORE_HOME, { recursive: true }); fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+        log(`helper settings: TruckNav Pro ${cfg.trucknav ? 'on' : 'off'}, MOZA Pit House ${cfg.moza ? 'on' : 'off'}, SimHub ${cfg.simhub ? 'on' : 'off'}, gauges ${cfg.gauges ? 'on' : 'off'}`);
       }
-      return json(res, 200, { trucknav: !!cfg.trucknav, moza: !!cfg.moza, mozaFound: !!cfg.mozaPath, mozaClose: cfg.mozaClose !== false, simhub: !!cfg.simhub, simhubFound: !!cfg.simhubPath, watcher: !!cfg.watcher, win: process.platform === 'win32' });
+      return json(res, 200, { trucknav: !!cfg.trucknav, moza: !!cfg.moza, mozaFound: !!cfg.mozaPath, mozaClose: cfg.mozaClose !== false, simhub: !!cfg.simhub, simhubFound: !!cfg.simhubPath, gauges: !!cfg.gauges, watcher: !!cfg.watcher, win: process.platform === 'win32' });
     }
     if (p === '/api/gameroute/use' && req.method === 'POST') { // "Set destination" on the in-game route card: follow the game's route again
       if (!groute.items) return json(res, 400, { error: groute.status === -1 ? 'GPS plugin not installed' : 'The game has no route right now' });

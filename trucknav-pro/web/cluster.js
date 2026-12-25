@@ -256,10 +256,10 @@
   // ---------------------------------------------------------------- live data, or the sample drive
   let demo = false;
   function live() {
-    const es = new EventSource('/api/gauges'); let t = 0;
+    const es = new EventSource('/api/gauges' + (query.has('pc') ? '?pc=1' : '')); let t = 0; // pc: the window TruckNav Pro opened on the PC, closed after the game
     const lost = () => onData({ ok: false }); // the server went away: say so instead of freezing on the last speed
     const alive = () => { clearTimeout(t); t = setTimeout(lost, 6000); };
-    es.onmessage = (e) => { alive(); try { onData(JSON.parse(e.data)); } catch {} };
+    es.onmessage = (e) => { alive(); let m; try { m = JSON.parse(e.data); } catch { return; } if (m.close) { if (query.has('pc')) window.close(); return; } onData(m); };
     es.onerror = lost;
     // keep the screen from going to sleep
     const lock = () => { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); }; lock(); document.addEventListener('visibilitychange', lock);

@@ -216,8 +216,10 @@ A full-screen instrument panel for a small screen in your dash, a second monitor
 |---|---|
 | ![Gauge cluster, classic look with chrome and woodgrain](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/cluster-classic.png) | ![Gauge cluster, modern digital look](https://raw.githubusercontent.com/silentwraith141/TruckNavPro/main/trucknav-pro/docs/images/cluster-modern.png) |
 
-- **On the PC:** start TruckNav Pro, then run **`open-gauges.bat`** in the TruckNav Pro folder. It opens full screen on the second screen
-  (the smallest one, if there are several). Wrong screen? Run `open-gauges.bat -Screen 2` with its number. Close it with **Alt+F4**.
+- **On the PC:** open the **Gauges** screen and tap **Open on the second screen**, or go to Settings → **General** → **Gauge cluster**. It opens
+  full screen on the second screen (the smallest one, if there are several). Close it with **Alt+F4**.
+- **With the game:** turn on **Open them with the game** in the same place. They open when the game starts and close after you quit.
+- Wrong screen? Run `open-gauges.bat -Screen 2` in the TruckNav Pro folder with the screen's number.
 - **On a tablet or phone:** open `http://<your PC>:8091/gauges`.
 - **Tap the screen** for the look, units, day or night lighting, size and full screen. Night lighting comes on with your headlights.
 - Run the game in borderless or windowed mode, so touching the gauges doesn't minimize it.

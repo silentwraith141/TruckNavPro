@@ -929,5 +929,15 @@
  "Later",
  "Downloading. It lands in your Downloads folder.",
  "The download is open on your PC",
- "Could not open it on your PC. Get it from the GitHub page."
+ "Could not open it on your PC. Get it from the GitHub page.",
+ "Gauge cluster",
+ "Full-screen gauges",
+ "An instrument panel for the PC's second screen, like one in your dash",
+ "Open them with the game",
+ "Opens when ATS/ETS2 starts and closes after you quit",
+ "Open on the second screen",
+ "Opening the gauges on the PC's second screen",
+ "The gauges are already open on the PC",
+ "The gauges could not be opened on the PC",
+ "Open"
 ]

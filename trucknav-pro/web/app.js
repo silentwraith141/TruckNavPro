@@ -390,7 +390,13 @@ function armAssist(k, d) {
 let wasArrived = false, lastReroute = 0, lastStopSaid = '';
 // the version on the start screen (2.12.11), from the running server, so you can see which one you're on
 // this page's own version (keep in step with version.json) and the server's, both on the start screen and in Settings (2.12.13)
-const PAGE_VER = '2.21.0';
+const PAGE_VER = '2.21.1';
+// the full-screen gauges on the PC's second screen (2.21.1): the button on the Gauges screen and in Settings
+async function openGauges() {
+  let j = {}; try { j = await (await fetch('/api/gauges/open', { method: 'POST' })).json(); } catch {}
+  toast(t(j.state === 'opening' ? 'Opening the gauges on the PC\'s second screen' : j.state === 'open' ? 'The gauges are already open on the PC' : 'The gauges could not be opened on the PC'), 4000);
+}
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-gauges-open]')) openGauges(); });
 fetch('api/ping').then((r) => r.json()).then((j) => { S.serverVer = j && j.version; S.edition = (j && j.edition) || ''; const e = document.getElementById('splash-ver'); if (e) e.textContent = window.t('App {v}', { v: PAGE_VER }) + ' · ' + window.t('Server {v}', { v: S.serverVer || '?' }) + (S.edition ? ' · ' + window.t('Personal') : ''); }).catch(() => {});
 function onState(m) {
   if (m.ver) { if (S.ver && S.ver !== m.ver) { location.reload(); return; } S.ver = m.ver; } // TruckNav Pro was updated: load the new version of the page
@@ -808,7 +814,7 @@ function renderSettings(target = null) {
   const range = (key, min, max, step) => `<input type="range" min="${min}" max="${max}" step="${step}" value="${SET[key]}" data-rng="${key}">`;
   const row = (title, sub, ctl) => `<div class="set-row"><div class="tx"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${ctl}</div>`;
   const pcRow = (key, title, sub) => {
-    const pc = S.pc, on = !!(pc && pc[key]), ready = pc && pc.watcher && (key !== 'moza' || pc.mozaFound) && (key !== 'simhub' || pc.simhubFound);
+    const pc = S.pc, on = !!(pc && pc[key]), ready = pc && (pc.watcher || key === 'gauges') && (key !== 'moza' || pc.mozaFound) && (key !== 'simhub' || pc.simhubFound);
     return row(title, pc ? sub : 'Loading…', `<button class="toggle${on ? ' on' : ''}${ready ? '' : ' off-dim'}" data-pc="${key}"></button>`);
   };
   const navRow = (view, ic, title, sub) => `<button class="set-row nav-row" data-view="${view}"><div style="display:flex;gap:12px;align-items:center">${icon(ic, 20)}<div class="tx"><b>${title}</b><small>${sub}</small></div></div>${icon('chevron-right', 18)}</button>`;
@@ -943,6 +949,9 @@ function renderSettings(target = null) {
       ${row('North up', 'Off = map turns with your truck', tog('northUp', 's'))}
       ${row('In-game route', gpsStatusText(), '')}
       ${row('Reset everything', 'All settings for both games', `<button class="btn" id="reset-all">Reset</button>`)}</div></div>
+      <div class="set-sec"><h3>Gauge cluster</h3><div class="set-group">
+      ${row('Full-screen gauges', 'An instrument panel for the PC\'s second screen, like one in your dash', `<button class="btn" data-gauges-open>Open</button>`)}
+      ${pcRow('gauges', 'Open them with the game', 'Opens when ATS/ETS2 starts and closes after you quit')}</div></div>
       <div class="set-sec"><h3>With the game (on the PC)</h3><div class="set-group">
       ${pcRow('trucknav', 'Start TruckNav Pro', 'Starts when ATS/ETS2 starts, stops after you quit')}
       ${pcRow('moza', 'Start MOZA Pit House', 'Opens Pit House with the game and closes it after')}

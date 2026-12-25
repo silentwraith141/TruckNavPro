@@ -56,10 +56,11 @@
   }
   const BIG = ['speed', 'rpm'], SMALL_FULL = ['fuel', 'adblue', 'air', 'oilP', 'oilT', 'water', 'volts', 'brakeT'], SMALL_COMPACT = ['fuel', 'air'];
 
+  const OPEN = '<button class="btn gg-open" data-gauges-open>Open on the second screen</button>'; // the full-screen gauge cluster (cluster.html)
   function build(el, d, compact, imp) {
     const smalls = compact ? SMALL_COMPACT : SMALL_FULL;
     el.classList.toggle('gg-compact', compact);
-    el.innerHTML = `<div class="gg-hd"><span class="ic">${window.icon ? icon('gauge', 18) : ''}</span><span>Gauges</span></div>
+    el.innerHTML = `<div class="gg-hd"><span class="ic">${window.icon ? icon('gauge', 18) : ''}</span><span>Gauges</span>${compact ? '' : OPEN}</div>
       <div class="gg-row"><div class="gg-big">${BIG.map((k) => `<div class="gg-dial big" data-k="${k}">${dialSVG('gg-' + k + (compact ? 'c' : ''), d[k], true)}</div>`).join('')}</div>
       <div class="gg-small">${smalls.map((k) => `<div class="gg-dial" data-k="${k}">${dialSVG('gg-' + k + (compact ? 'c' : ''), d[k], false)}<small>${d[k].title}</small></div>`).join('')}</div></div>`;
     el.dataset.ggKey = `${compact ? 'c' : 'f'}|${imp ? 'i' : 'm'}|${d.rpm.max}|${d.speed.max}`;
@@ -71,7 +72,7 @@
       if (!el) return;
       const imp = o.imperial !== false, compact = !!o.compact;
       if (!t || !t.ok || !t.gauges) {
-        if (el.dataset.ggKey !== 'off') { el.innerHTML = `<div class="gg-hd">${window.icon ? icon('gauge', 18) : ''}<span>Gauges</span></div><div class="cj-empty"><b>Game offline</b><small>Start the game to see your instruments.</small></div>`; el.dataset.ggKey = 'off'; }
+        if (el.dataset.ggKey !== 'off') { el.innerHTML = `<div class="gg-hd">${window.icon ? icon('gauge', 18) : ''}<span>Gauges</span>${compact ? '' : OPEN}</div><div class="cj-empty"><b>Game offline</b><small>Start the game to see your instruments.</small></div>`; el.dataset.ggKey = 'off'; }
         return;
       }
       const d = defs(t, imp), key = `${compact ? 'c' : 'f'}|${imp ? 'i' : 'm'}|${d.rpm.max}|${d.speed.max}`;

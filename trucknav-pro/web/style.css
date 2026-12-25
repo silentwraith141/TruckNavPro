@@ -469,6 +469,7 @@ body.cp-gauges #mappane { visibility: hidden; }
 body.cp-gauges .cpcard:not(#cp-gauges) { display: none; }
 #cp-gauges { flex: 1.1; gap: 6px; }
 #cp-gauges.full { position: fixed; left: calc(var(--dock) + var(--gap)); right: var(--gap); top: calc(var(--gap) + var(--safe-t)); bottom: calc(var(--gap) + var(--safe-b)); padding: 22px 28px; z-index: 7; gap: 10px; }
+.gg-open { margin-left: auto; min-height: 40px; font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text, inherit); }
 .gg-hd { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 750; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; flex: none; }
 .gg-big { flex: 1.4; min-height: 0; display: flex; justify-content: center; gap: 4%; }
 .gg-small { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
